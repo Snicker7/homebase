@@ -63,9 +63,7 @@ export function createService(ctx) {
       if (!s) return true;
       if (s !== m[cat.id]) return true; // a repaired record must be written back
       if (s.chargedThrough && s.chargedThrough >= today) continue; // today's drain already ran
-      if (cat.cadence === 'once') {
-        if (cat.dueDate && today > cat.dueDate && s.sweepFrom !== 'done') return true;
-      } else if (E.chorePeriodClosed(cat, s.sweepFrom, today)) {
+      if (cat.cadence !== 'once' && E.chorePeriodClosed(cat, s.sweepFrom, today)) {
         return true;
       }
     }
@@ -167,8 +165,7 @@ export function createService(ctx) {
   }
 
   // The paused stretch owes nothing: jump each chore's sweep pointer past every
-  // period that closed while paused. A once-chore whose due date fell inside the
-  // pause is forgiven its single penalty but stays claimable at plain value.
+  // period that closed while paused.
   function endChorePause(resumeDate) {
     const m = store.choreStatesAll();
     let dirty = false;
@@ -176,12 +173,7 @@ export function createService(ctx) {
       const s = E.repairChoreState(cat, m[cat.id], resumeDate);
       if (!s) return;
       if (s !== m[cat.id]) { m[cat.id] = s; dirty = true; }
-      if (cat.cadence === 'once') {
-        if (cat.dueDate && E.chorePeriodClosed(cat, 'once', resumeDate) && s.sweepFrom !== 'done') {
-          s.sweepFrom = 'done';
-          dirty = true;
-        }
-      } else {
+      if (cat.cadence !== 'once') {
         const next = E.resumeSweepFrom(cat, s.sweepFrom, resumeDate);
         if (next !== s.sweepFrom) { s.sweepFrom = next; dirty = true; }
       }
@@ -445,11 +437,14 @@ export function createService(ctx) {
     // What today's claim collects on top of the value. Only a daily chore's
     // missed run rolls forward onto today; other cadences keep their pot on
     // the back-claim in `outstanding`.
-    const pot = c.cadence === 'daily' ? E.chorePotFor(rows, c.id, dailyRun(c, st.sweepFrom, todayStr(), rows)) : 0;
+    // A once-chore drained under the old due-date rule keeps that pot until
+    // someone claims it, so the claim pays the drains back.
+    const pot = c.cadence === 'daily' ? E.chorePotFor(rows, c.id, dailyRun(c, st.sweepFrom, todayStr(), rows))
+      : c.cadence === 'once' ? E.chorePotFor(rows, c.id, 'once') : 0;
     return {
       id: c.id, name: c.name, emoji: c.emoji, kind: 'chore', cadence: c.cadence,
       value: c.value, assignee: c.assignee, assigneeName: c.assignee ? store.displayName(c.assignee) : '',
-      dueDate: c.dueDate || '', dueDay: c.dueDay || '', notes: c.notes || '',
+      dueDay: c.dueDay || '', notes: c.notes || '',
       claimablePeriodKey: current,
       claimedBy: anytime ? null : claimant, doneToday: doneToday, outstanding: outstanding, pot: pot,
       group: E.choreGroup(c, todayStr(), outstanding.length > 0),
@@ -1070,7 +1065,7 @@ export function createService(ctx) {
         return '<li><b>' + E.escapeHtml(v.emoji || '🧹') + ' ' + E.escapeHtml(v.name) + '</b> — ' + money(v.value) +
           (v.assignee ? '' : ' (shared)') +
           (pot > 0 ? '. A pot of <b>' + money(pot) + '</b> is waiting from missed ' + (v.cadence === 'once' ? 'time' : 'periods') : '') +
-          (v.dueDate ? '. Due by ' + E.escapeHtml(v.dueDate) : '') + '</li>';
+          '</li>';
       }).join('');
       const subject = '🧹 Chores today: ' + names;
       const html =

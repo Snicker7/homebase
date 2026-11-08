@@ -871,12 +871,12 @@ test('normalizeCategory builds a chore shape and defaults habits to kind habit',
 });
 
 test('validateCategory: chore rules', () => {
-  const base = { id: 'shed', name: 'Shed', emoji: '', kind: 'chore', cadence: 'once', value: 5, assignee: '', dueDate: '2026-09-30', reminderTime: '' };
+  const base = { id: 'shed', name: 'Shed', emoji: '', kind: 'chore', cadence: 'once', value: 5, assignee: '', dueDate: '', reminderTime: '' };
   assert.deepStrictEqual(E.validateCategory(base), []);
   assert.ok(E.validateCategory(Object.assign({}, base, { value: 0 })).some((e) => /value/i.test(e)));
   assert.ok(E.validateCategory(Object.assign({}, base, { cadence: 'yearly' })).some((e) => /cadence/i.test(e)));
-  assert.ok(E.validateCategory(Object.assign({}, base, { dueDate: '2026-02-31' })).some((e) => /due date/i.test(e)));
-  // A due date only makes sense for once-cadence
+  // A one-time chore is a standing bounty, so no cadence takes a due date.
+  assert.ok(E.validateCategory(Object.assign({}, base, { dueDate: '2026-09-30' })).some((e) => /due date/i.test(e)));
   assert.ok(E.validateCategory(Object.assign({}, base, { cadence: 'daily', dueDate: '2026-09-30' })).some((e) => /due date/i.test(e)));
   assert.ok(E.validateCategory(Object.assign({}, base, { assignee: 'not-an-email' })).some((e) => /assignee/i.test(e)));
   // Habit validation unchanged
@@ -1070,7 +1070,7 @@ test('choreGroup: overdue and daily land today, weekly waits for its due day, mo
   assert.strictEqual(E.choreGroup({ cadence: 'daily' }, '2026-06-24', false), 'today');
   assert.strictEqual(E.choreGroup({ cadence: 'monthly' }, '2026-06-24', false), 'month');
   assert.strictEqual(E.choreGroup({ cadence: 'monthly' }, '2026-06-24', true), 'today');
-  assert.strictEqual(E.choreGroup({ cadence: 'once', dueDate: '2026-06-24' }, '2026-06-24', false), 'today');
+  assert.strictEqual(E.choreGroup({ cadence: 'once', dueDate: '2026-06-24' }, '2026-06-24', false), 'month', 'a stored due date no longer counts');
   assert.strictEqual(E.choreGroup({ cadence: 'once', dueDate: '2026-07-01' }, '2026-06-24', false), 'month');
   assert.strictEqual(E.choreGroup({ cadence: 'once', dueDate: '' }, '2026-06-24', false), 'month');
 });

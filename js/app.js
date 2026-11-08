@@ -409,14 +409,14 @@ function choreCard(c, me) {
   // An anytime chore is never finished, so it keeps its button and tallies the
   // day instead of showing who closed it out.
   const doneToday = Number(c.doneToday) || 0;
-  // A daily chore's missed days roll into today's claim, which pays them back.
+  // A daily chore's missed days roll into today's claim, which pays them back;
+  // so does a once-chore drained before one-time chores lost their due date.
   const pot = Number(c.pot) || 0;
   const payout = c.value + pot;
   const sub = [
     who,
     cadence.toLowerCase(),
     (c.cadence === 'weekly' || c.cadence === 'biweekly') && c.dueDay ? 'due ' + (DUE_DAY_NAMES[c.dueDay] || esc(c.dueDay)) : '',
-    c.cadence === 'once' && c.dueDate ? 'due ' + esc(c.dueDate) : '',
     c.cadence === 'once' || c.cadence === 'anytime' || c.cadence === 'daily' ? '' : esc(chorePeriodLabel(c)),
   ].filter(Boolean).join(' · ');
   const card = document.createElement('article');
@@ -450,7 +450,7 @@ function choreCard(c, me) {
           '<div class="catchup">' +
           '<p class="catchup-text">' + esc(periodLabel(o.periodKey)) + ' is still open' +
           ' <span class="dim">·</span> <span class="num">' + money(c.value + o.pot) + '</span> with the pot' +
-          '. Lost when ' + (c.cadence === 'once' ? 'it is archived' : 'the next one comes due') + '.</p>' +
+          '. Lost when the next one comes due.</p>' +
           '<div class="catch-btns"><button class="ok" data-claim-past="' + esc(o.periodKey) + '">Did it<span class="amt">' +
           money(c.value + o.pot) + '</span></button>' +
           (c.assignee ? '' : '<button class="ok-ghost" data-claim-past-together="' + esc(o.periodKey) + '">Together</button>') +
@@ -871,7 +871,7 @@ function editCat(c) {
     $('catCheckup').value = c.checkupTime || '';
   } else {
     $('catValue').value = c.value; $('catAssignee').value = c.assignee || '';
-    $('catDueDate').value = c.dueDate || ''; $('catDueDay').value = c.dueDay || '';
+    $('catDueDay').value = c.dueDay || '';
   }
   $('catNotes').value = c.notes || '';
   $('catReminder').value = c.reminderTime || '';
@@ -1019,7 +1019,7 @@ function wire() {
           id: $('catId').value || undefined, kind: 'chore',
           name: $('catName').value, emoji: $('catEmoji').value,
           cadence: $('catCadence').value, value: $('catValue').value,
-          assignee: $('catAssignee').value, dueDate: $('catDueDate').value,
+          assignee: $('catAssignee').value,
           dueDay: $('catDueDay').value, notes: $('catNotes').value,
           reminderTime: '',
         }
