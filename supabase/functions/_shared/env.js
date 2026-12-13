@@ -27,5 +27,13 @@ export function readEnv() {
     // Empty default: the calendar import is the only caller, and every other
     // function must keep booting before the token is set.
     keepsiteFeedToken: get('KEEPSITE_FEED_TOKEN', ''),
+    // Empty defaults again: without the keys a push reports "not set" and
+    // everything else carries on. The subject is a URL, not a mailbox, because
+    // nobody reads the sender address.
+    vapid: {
+      publicKey: get('VAPID_PUBLIC_KEY', ''),
+      privateKey: get('VAPID_PRIVATE_KEY', ''),
+      subject: get('VAPID_SUBJECT', 'https://homebase.samnichols.dev'),
+    },
   };
 }

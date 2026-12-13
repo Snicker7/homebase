@@ -10,6 +10,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" />
     <link rel="stylesheet" href="css/style.css" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#1b1917" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f0e6" media="(prefers-color-scheme: light)" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Homebase" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>" />
   </head>
   <body>
@@ -40,6 +45,7 @@
             <span id="moreWho" class="more-who"></span>
             <a id="navAccounts" class="link-btn" href="#/accounts">Banks</a>
             <button id="manageBtn" class="link-btn" type="button">Categories</button>
+            <a id="navNotify" class="link-btn" href="#/notifications">Notifications</a>
             <button id="logoutBtn" class="link-btn" type="button">Log out</button>
           </div>
         </details>
@@ -55,12 +61,18 @@
       </div>
       <section id="loginView" class="card" hidden>
         <h2>Log in</h2>
-        <p class="muted">Enter your email and we'll send you a one-tap link. The link is good for an hour; once you're in, you stay logged in.</p>
+        <p class="muted">Enter your email and we'll send you a link and a code. Either one is good for an hour; once you're in, you stay logged in.</p>
         <form id="loginForm" class="row">
-          <input id="loginEmail" type="email" placeholder="you@example.com" required />
-          <button type="submit">Send link</button>
+          <input id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" required />
+          <button type="submit">Send</button>
         </form>
         <p id="loginMsg" class="muted" hidden></p>
+        <!-- The code is the only way in for the installed app: the emailed
+             link opens in the browser, which does not share its sign-in. -->
+        <form id="loginCodeForm" class="row" hidden>
+          <input id="loginCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" placeholder="Code from the email" aria-label="Code from the email" required />
+          <button type="submit">Log in</button>
+        </form>
       </section>
 
       <!-- MORNING CHECK-IN (from email link) -->
@@ -270,6 +282,19 @@
           <button id="syncNowBtn" class="ghost">Sync now</button>
         </div>
         <p id="bankMsg" class="muted" hidden></p>
+      </section>
+
+      <!-- NOTIFICATIONS: push on this phone -->
+      <section id="notifyView" class="card" hidden>
+        <h2>Notifications</h2>
+        <p id="notifyHelp" class="muted" hidden></p>
+        <div id="notifyRow" class="notify-row" hidden>
+          <span>On this phone <b id="notifyState" class="num"></b></span>
+          <button id="notifyToggle" type="button"></button>
+        </div>
+        <button id="notifyTest" type="button" class="ghost" hidden>Send a test</button>
+        <p id="notifyMsg" class="muted" hidden></p>
+        <p class="hint">Each phone is switched on by itself. For now the only notification is the morning agenda; more arrive with the weekly rocks.</p>
       </section>
 
       <!-- BUDGET: this month against the trailing average, and history -->

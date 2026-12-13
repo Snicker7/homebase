@@ -10,6 +10,8 @@ import { BANK_ACTIONS, validateCategorize, validateCategory } from '../_shared/b
 import * as cal from '../_shared/caldb.js';
 import { CAL_ACTIONS, validateEvent, validateOccurrence, validateEventCategory, validateId } from '../_shared/calactions.js';
 import { importFeed } from '../_shared/officefeed.js';
+import { PUSH_ACTIONS, validateSubscription, validateEndpoint } from '../_shared/pushactions.js';
+import { saveSubscription, deleteSubscription, sendPush } from '../_shared/push.js';
 import { tzDate } from '../_shared/clock.js';
 
 const env = readEnv();
@@ -124,6 +126,34 @@ Deno.serve(async (req) => {
       if (/foreign key/.test(msg)) return json({ ok: false, error: 'unknown category' }, 400, cors);
       if (/duplicate key/.test(msg)) return json({ ok: false, error: 'that category already exists' }, 400, cors);
       return json({ ok: false, error: msg }, 500, cors);
+    }
+  }
+
+  // Notifications for this browser: on, off, and a test. Direct SQL like the
+  // two branches above.
+  if (PUSH_ACTIONS.includes(String(p.action))) {
+    try {
+      const person = String(p.user);
+      if (p.action === 'pushSubscribe') {
+        const v = validateSubscription(Object.assign({}, p, { userAgent: req.headers.get('User-Agent') }));
+        if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
+        await saveSubscription(sql, Object.assign({}, v, { person }));
+        return json({ ok: true, label: v.label }, 200, cors);
+      }
+      if (p.action === 'pushUnsubscribe') {
+        const v = validateEndpoint(p);
+        if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
+        await deleteSubscription(sql, v.endpoint, person);
+        // Off is off whether or not a row was there to remove.
+        return json({ ok: true }, 200, cors);
+      }
+      const out = await sendPush({ sql, vapid: env.vapid }, person,
+        { title: 'Homebase', body: 'Notifications are working on this phone.', url: '#/' });
+      if (out.failures.length) return json({ ok: false, error: out.failures[0], sent: out.sent }, 200, cors);
+      if (!out.sent) return json({ ok: false, error: 'no phone has notifications on' + (out.gone ? ' — this one had lapsed, so switch it on again' : '') }, 200, cors);
+      return json({ ok: true, sent: out.sent }, 200, cors);
+    } catch (e) {
+      return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }
   }
 

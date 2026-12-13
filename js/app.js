@@ -1,8 +1,9 @@
 // ES module: the browser loads this with <script type="module">.
-import { api, checkup, requestLogin, getSession, signOut, onAuthChange, configured } from './api.js';
+import { api, checkup, requestLogin, verifyLoginCode, getSession, signOut, onAuthChange, configured } from './api.js';
 import { $, esc, money, banner, storageWritable, denverToday } from './util.js';
 import { renderInbox, refreshInboxCount, wireInboxTabs } from './inbox.js';
 import { renderAccounts } from './bank.js';
+import { renderNotifications, registerWorker } from './push.js';
 import { renderBudget } from './reports.js';
 import { renderCalendar } from './calendar.js';
 
@@ -75,14 +76,14 @@ function setUpdating(on) {
 }
 
 function setView(name) {
-  ['loginView', 'checkinView', 'dashView', 'adminView', 'inboxView', 'accountsView', 'budgetView', 'calendarView'].forEach((v) => ($(v).hidden = true));
-  $({ login: 'loginView', checkin: 'checkinView', dash: 'dashView', admin: 'adminView', inbox: 'inboxView', accounts: 'accountsView', budget: 'budgetView', calendar: 'calendarView' }[name]).hidden = false;
+  ['loginView', 'checkinView', 'dashView', 'adminView', 'inboxView', 'accountsView', 'notifyView', 'budgetView', 'calendarView'].forEach((v) => ($(v).hidden = true));
+  $({ login: 'loginView', checkin: 'checkinView', dash: 'dashView', admin: 'adminView', inbox: 'inboxView', accounts: 'accountsView', notify: 'notifyView', budget: 'budgetView', calendar: 'calendarView' }[name]).hidden = false;
   $('loginBrand').hidden = name !== 'login';
   // The strip and the tabs are the shell: present on every signed-in screen.
   $('navMenu').hidden = !SIGNED_IN;
   $('strip').hidden = !SIGNED_IN;
   $('moreMenu').open = false;
-  const tab = { dash: 'navDash', admin: null, inbox: 'navInbox', accounts: null, budget: 'navBudget', calendar: 'navCalendar' }[name];
+  const tab = { dash: 'navDash', admin: null, inbox: 'navInbox', accounts: null, notify: null, budget: 'navBudget', calendar: 'navCalendar' }[name];
   ['navDash', 'navInbox', 'navBudget', 'navCalendar'].forEach((id) => {
     if (id === tab) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   });
@@ -106,6 +107,7 @@ async function route() {
   const h = location.hash;
   if (h === '#/inbox') { setView('inbox'); await renderInbox(); return; }
   if (h === '#/accounts') { setView('accounts'); await renderAccounts(); return; }
+  if (h === '#/notifications') { setView('notify'); await renderNotifications(); return; }
   if (h === '#/budget') { setView('budget'); await renderBudget('month'); return; }
   if (h === '#/budget/history') { setView('budget'); await renderBudget('history'); return; }
   if (h === '#/budget/months') { setView('budget'); await renderBudget('months'); return; }
@@ -928,9 +930,28 @@ function wire() {
       await requestLogin(email);
       $('loginMsg').hidden = false;
       $('loginMsg').textContent =
-        'If that email is on the list, a login link is on its way. Check your inbox 📬';
+        'If that email is on the list, a link and a code are on their way. Tap the link, or type the code here 📬';
+      $('loginCodeForm').hidden = false;
+      $('loginCode').value = '';
+      $('loginCode').focus();
     } catch (err) {
       banner(err.message, true);
+    }
+  });
+  $('loginCodeForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = $('loginEmail').value.trim();
+    const code = $('loginCode').value.replace(/\D/g, '');
+    if (!email || !code) return;
+    try {
+      // Success fires onAuthChange, which routes to the dashboard.
+      await verifyLoginCode(email, code);
+      banner('');
+      $('loginCodeForm').hidden = true;
+      $('loginMsg').hidden = true;
+    } catch (err) {
+      banner(err.message, true);
+      $('loginCode').select();
     }
   });
 
@@ -1062,6 +1083,7 @@ function wire() {
 /* ── boot ───────────────────────────────────────────────────────────────────*/
 async function boot() {
   wire();
+  registerWorker();
   if (!configured()) {
     banner('⚠️ Backend not set up yet — add SUPABASE_URL and SUPABASE_ANON_KEY to js/config.js.', true);
   // A browser that won't keep site storage sends supabase-js to an in-memory

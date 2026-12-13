@@ -631,6 +631,10 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cat-pick select { flex: 1 1 160px; }
 .cat-pick .ghost { flex: 0 0 auto; }
 
+/* ── notifications ─────────────────────────────────────────────────────── */
+.notify-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--rule-soft); margin-bottom: 12px; }
+.notify-row b { margin-left: 8px; color: var(--coin); }
+
 /* ── budget ────────────────────────────────────────────────────────────── */
 .pace { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); }
 .pace:last-child { border-bottom: none; }
