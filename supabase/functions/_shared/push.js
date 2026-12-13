@@ -106,3 +106,23 @@ export async function sendAlerts(deps, alerts) {
   }
   return out;
 }
+
+/**
+ * One message to one person, { to, subject, html, push }: the notification
+ * if any of their phones takes it, the email otherwise. Email is the
+ * fallback and not a copy, so a person with a working phone is told once,
+ * and a person whose phone has lapsed is still told. A message with no html
+ * has no email form and is dropped when no phone takes it. Resolves to
+ * { via: 'push' | 'mail' | 'none', failures }; a failed email throws.
+ */
+export async function pushOrMail(deps, m) {
+  let failures = [];
+  if (m.push && vapidReady(deps.vapid)) {
+    const out = await sendPush(deps, m.to, m.push);
+    if (out.sent > 0) return { via: 'push', failures: out.failures };
+    failures = out.failures;
+  }
+  if (!m.html) return { via: 'none', failures };
+  await deps.mail.send({ to: m.to, subject: m.subject, html: m.html });
+  return { via: 'mail', failures };
+}

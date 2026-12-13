@@ -430,6 +430,10 @@ test('digest: one morning email each, listing own and shared chores due today', 
   assert.match(to(BO).subject, /Dishes/);
   assert.match(to(BO).subject, /Trash/);
   assert.match(to(BO).html, /\$2\.00/);
+  assert.strictEqual(to(BO).push.title, '🧹 Chores today', 'the same message as a notification');
+  assert.match(to(BO).push.body, /Dishes/);
+  assert.match(to(BO).push.body, /Trash/);
+  assert.strictEqual(to(BO).push.url, '#/');
 });
 
 test('digest: claimed chores drop out, and nobody is mailed when nothing is due', async () => {
