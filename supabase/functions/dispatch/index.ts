@@ -7,14 +7,17 @@ import { createResendMailer } from '../_shared/mail.js';
 import { importFeed } from '../_shared/officefeed.js';
 import { tzDate, tzHourStr } from '../_shared/clock.js';
 import { gatherDigest, digestDays, renderDigest } from '../_shared/caldigest.js';
-import { sendPush, digestPush, vapidReady } from '../_shared/push.js';
+import { digestPush, pushOrMail } from '../_shared/push.js';
 import { ensureWeeks } from '../_shared/rockdb.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
 const mail = createResendMailer({ apiKey: env.resendKey, from: env.mailFrom, replyTo: env.mailReplyTo });
 
-type Msg = { to: string; subject: string; html: string };
+type Msg = { to: string; subject?: string; html?: string; push?: { title: string; body: string; url: string } };
+
+// A notification where a phone takes it, the email where none does.
+const deliver = (m: Msg) => pushOrMail({ sql, vapid: env.vapid, mail }, m) as Promise<{ via: string; failures: string[] }>;
 
 Deno.serve(async (req) => {
   const cors = corsHeaders(req, env.allowedOrigins);
@@ -32,7 +35,8 @@ Deno.serve(async (req) => {
   );
   for (const m of queued) {
     try {
-      await mail.send(m);
+      const out = await deliver(m);
+      for (const f of out.failures) { result.failures.push('push to ' + m.to + ' — ' + f); result.ok = false; }
     } catch (e) {
       result.failures.push('send to ' + m.to + ' — ' + ((e as Error)?.message || e));
       result.ok = false;
@@ -77,27 +81,17 @@ Deno.serve(async (req) => {
       const days = digestDays(items, today);
       const mail0 = renderDigest(days, cats, env.dashboardUrl);
       const people = await sql`select email from people order by email`;
-      if (mail0) {
-        for (const p of people) {
-          try {
-            await mail.send({ to: p.email, subject: mail0.subject, html: mail0.html });
-          } catch (e) {
-            result.failures.push('calendar digest to ' + p.email + ' — ' + ((e as Error)?.message || e));
-            result.ok = false;
-          }
-        }
-      }
-      // The same agenda as a notification, to whoever has a phone switched on.
-      // Unlike the email it goes out on an empty day too: one push a day at a
-      // known time is how the household learns whether a phone still gets them.
-      if (vapidReady(env.vapid)) {
-        const note = digestPush(days);
-        for (const p of people) {
-          const out = await sendPush({ sql, vapid: env.vapid }, p.email, note);
-          for (const f of out.failures) {
-            result.failures.push('calendar push to ' + p.email + ' — ' + f);
-            result.ok = false;
-          }
+      // The notification goes out on an empty day too: one push a day at a
+      // known time is how the household learns whether a phone still gets
+      // them. The email has nothing to say on an empty day, so there is none.
+      const note = digestPush(days);
+      for (const p of people) {
+        try {
+          const out = await deliver({ to: p.email, push: note, subject: mail0?.subject, html: mail0?.html });
+          for (const f of out.failures) { result.failures.push('calendar push to ' + p.email + ' — ' + f); result.ok = false; }
+        } catch (e) {
+          result.failures.push('calendar digest to ' + p.email + ' — ' + ((e as Error)?.message || e));
+          result.ok = false;
         }
       }
     }

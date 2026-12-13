@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { sendPush, digestPush, saveSubscription, deleteSubscription } from './push.js';
+import { sendPush, digestPush, saveSubscription, deleteSubscription, pushOrMail } from './push.js';
 import { PUSH_ACTIONS, validateSubscription, validateEndpoint, isPushEndpoint, deviceLabel } from './pushactions.js';
 import { generateVapidKeys, b64url } from './webpush.js';
 
@@ -190,4 +190,34 @@ test('deviceLabel names the phone', () => {
   assert.strictEqual(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'Windows');
   assert.strictEqual(deviceLabel(''), 'Browser');
   assert.strictEqual(deviceLabel(undefined), 'Browser');
+});
+
+test('pushOrMail sends the notification and no email when a phone takes it', async () => {
+  const sql = fakeSql([await subscription('https://web.push.apple.com/a')]);
+  const mails = [];
+  const out = await pushOrMail({ sql, vapid: await_vapid, fetchImpl: async () => reply(201), mail: { send: async (x) => { mails.push(x); } } },
+    { to: 'ann@x.com', subject: 'Chores today', html: '<p>x</p>', push: MSG });
+  assert.deepStrictEqual(out, { via: 'push', failures: [] });
+  assert.deepStrictEqual(mails, []);
+});
+
+test('pushOrMail falls back to email when no phone is on, the phone has lapsed, or the push fails', async () => {
+  const mails = [];
+  const mail = { send: async (x) => { mails.push(x); } };
+  const m = { to: 'ann@x.com', subject: 'Chores today', html: '<p>x</p>', push: MSG };
+  assert.strictEqual((await pushOrMail({ sql: fakeSql([]), vapid: await_vapid, fetchImpl: async () => reply(201), mail }, m)).via, 'mail');
+  assert.strictEqual((await pushOrMail({ sql: fakeSql([await subscription('https://web.push.apple.com/dead')]), vapid: await_vapid, fetchImpl: async () => reply(410), mail }, m)).via, 'mail');
+  const failed = await pushOrMail({ sql: fakeSql([await subscription('https://web.push.apple.com/a')]), vapid: await_vapid, fetchImpl: async () => reply(500, 'down'), mail }, m);
+  assert.strictEqual(failed.via, 'mail');
+  assert.strictEqual(failed.failures.length, 1, 'the failed push is still reported');
+  assert.strictEqual((await pushOrMail({ sql: fakeSql([]), vapid: null, mail }, m)).via, 'mail', 'no push keys: email as before');
+  assert.deepStrictEqual(mails[0], { to: 'ann@x.com', subject: 'Chores today', html: '<p>x</p>' }, 'the email does not carry the push');
+  assert.strictEqual(mails.length, 4);
+});
+
+test('pushOrMail drops a message with no email form when no phone takes it', async () => {
+  const mails = [];
+  const out = await pushOrMail({ sql: fakeSql([]), vapid: await_vapid, mail: { send: async (x) => { mails.push(x); } } }, { to: 'ann@x.com', push: MSG });
+  assert.deepStrictEqual(out, { via: 'none', failures: [] });
+  assert.deepStrictEqual(mails, []);
 });

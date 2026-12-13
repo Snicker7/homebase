@@ -1046,7 +1046,9 @@ export function createService(ctx) {
         '<p>Doing it earns <b>you</b> <b>' + money(potential) + '</b>.</p>' +
         '<ul><li>Streak: <b>' + s.streak + '</b></li>' +
         '<li>Freezes left: <b>' + E.freezesLeft(cat, s) + '</b></li></ul></div>';
-      await ctx.mail.send({ to, subject, html });
+      // push is the same message as a notification; the sender picks one.
+      const push = { title: (cat.emoji || '🔥') + ' ' + cat.name, body: money(potential) + ' on the line. Streak ' + s.streak + '.', url: '#/' };
+      await ctx.mail.send({ to, subject, html, push });
     }
   }
 
@@ -1072,7 +1074,7 @@ export function createService(ctx) {
         '<div style="font-family:system-ui,Arial,sans-serif;max-width:480px">' +
         '<h2>Today\'s chores</h2><ul>' + items + '</ul>' +
         '<p><a href="' + ctx.dashboardUrl + '">Open the dashboard</a> to claim one when it\'s done.</p></div>';
-      await ctx.mail.send({ to, subject, html });
+      await ctx.mail.send({ to, subject, html, push: { title: '🧹 Chores today', body: names, url: '#/' } });
     }
   }
 
@@ -1097,7 +1099,10 @@ export function createService(ctx) {
         '<p><a href="' + yesUrl + '" style="' + btn + ';background:#2e7d32">✅ Yes</a></p>' +
         '<p><a href="' + noUrl + '" style="' + btn + ';background:#b00020">❌ No</a></p>' +
         '<p style="color:#666;font-size:13px">If you miss and still have a freeze, it\'s used automatically.</p></div>';
-      await ctx.mail.send({ to, subject, html });
+      // A notification cannot carry the two signed answers; it opens the
+      // dashboard, where the same period is waiting for a tap.
+      const push = { title: 'Did you do ' + cat.name + '? ' + (cat.emoji || ''), body: 'Tap to answer for ' + periodKey + '.', url: '#/' };
+      await ctx.mail.send({ to, subject, html, push });
     }
   }
 
