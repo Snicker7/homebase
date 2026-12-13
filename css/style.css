@@ -678,9 +678,6 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .chart .lbl { fill: var(--ink-3); font-size: 9px; font-family: var(--mono); }
 
 /* ── calendar ──────────────────────────────────────────────────────────── */
-.cal-head { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cal-nav { align-items: center; gap: 4px; }
-.cal-title { font-weight: 600; }
 .cal-age { margin: 4px 0 12px; font-size: 0.85rem; }
 .cal-error { color: var(--brick); }
 .cal-grid-head { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; color: var(--ink-3); font-size: 0.75rem; }
@@ -694,43 +691,158 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-bar.waiting { opacity: 0.45; }
 .cal-bar.done { opacity: 0.3; }
 .cal-more { font-size: 0.7rem; color: var(--ink-3); }
-.agenda-day h3 { margin: 18px 0 6px; font-size: 0.8rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.1em; }
-.cal-item { display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 8px 10px; margin-bottom: 4px; border-left: 3px solid var(--cat); border-radius: var(--r-sm); color: var(--ink); text-decoration: none; background: color-mix(in oklab, var(--cat) 14%, var(--paper-raised)); }
-.cal-item.waiting { opacity: 0.55; }
-/* ── rocks ─────────────────────────────────────────────────────────────── */
+/* ── the calendar's frame: title, week strip, tabs ─────────────────────── */
+/* On a phone the sheet's own padding is the widest thing on the screen that
+   shows nothing, so the calendar keeps less of it. */
+.cal { padding: 12px 12px 18px; }
+.cal-top { display: flex; align-items: center; gap: 6px; }
+.cal-nav { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.cal-nav button, .cal-top > button, .cal-menu > summary { min-height: 40px; padding: 0 12px; }
+.cal-title { flex: 1; text-align: center; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-menu { position: relative; }
+.cal-menu > summary { display: flex; align-items: center; list-style: none; cursor: pointer; border: 1px solid var(--rule); border-radius: var(--r-md); color: var(--ink-2); font-weight: 700; letter-spacing: 0.08em; }
+.cal-menu > summary::-webkit-details-marker { display: none; }
+.cal-menu-sheet { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 6px; background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r-md); }
+.cal-menu-sheet .link-btn { display: block; width: 100%; padding: 10px 12px; text-align: left; text-decoration: none; color: var(--ink); border-radius: var(--r-sm); }
+.wk-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 8px 0 0; }
+.wk-chip { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 5px; border-radius: var(--r-md); text-decoration: none; color: var(--ink-2); }
+.wk-init { font-size: 0.7rem; color: var(--ink-3); }
+.wk-dom { font-size: 1rem; font-weight: 500; }
+.wk-chip.today .wk-dom { color: var(--coin); }
+.wk-chip.on { background: var(--ink); color: var(--paper); }
+.wk-chip.on .wk-init, .wk-chip.on.today .wk-dom { color: inherit; }
+.wk-dot { width: 5px; height: 5px; border-radius: 50%; }
+.wk-dot.ask { background: var(--coin); }
+.wk-dot.missed { background: var(--brick); }
+.cal-tabs { margin: 8px 0 10px; gap: 6px; flex-wrap: nowrap; }
+.cal-tabs > button { min-height: 36px; padding: 0 6px; font-size: 14px; }
+.day-note { display: block; margin: 0 0 8px; font-size: 0.85rem; }
+.day-note.ask { padding: 8px 10px; border: 1px solid var(--coin-ring); border-radius: var(--r-md); background: var(--coin-wash); color: var(--ink); text-decoration: none; }
+/* Room for the last row to scroll clear of the add button. */
+@media (max-width: 699px) { #calBody { padding-bottom: 64px; } }
+
+/* ── the day: a ledger with a column for each parent ───────────────────── */
+/* The time is the gutter, as the date is in the feed. With lanes, one
+   parent's entries run down one column and the other's down the next, the
+   way the two wallets sit in the strip; what is for both spans the pair. */
+.day-row { display: grid; grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0 6px; align-items: stretch; margin-top: 3px; }
+.day.lanes .day-row { grid-template-columns: 2.9rem minmax(0, 1fr) minmax(0, 1fr); }
+.day.lanes .day-span { grid-column: 2 / 4; }
+.day-row.first { margin-top: 5px; }
+.day-time { padding-top: 10px; font-size: 0.78rem; color: var(--ink-3); text-align: right; white-space: nowrap; }
+.day-head { margin: 0 0 2px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+.day-head span { padding-left: 11px; }
+.day-span { display: flex; min-width: 0; }
+.day-span > .ent { flex: 1; }
+.ent { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; min-height: 40px; padding: 5px 10px 5px 8px; border-left: 3px solid var(--cat, var(--rule-strong)); border-radius: var(--r-sm); background: var(--rule-soft); color: var(--ink); text-decoration: none; cursor: pointer; }
+.ent:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--coin-ring); }
+.ent-title { font-size: 0.95rem; line-height: 1.25; overflow-wrap: anywhere; }
+.ent-sub { font-size: 0.75rem; color: var(--ink-3); }
+.ent.waiting { opacity: 0.55; }
+.ent.done:not(.rock) .ent-title { text-decoration: line-through; color: var(--ink-3); }
+.ent-gap { display: block; }
+.day-empty { margin: 18px 0; }
+.now-rule { height: 0; margin: 7px 0 7px 2.9rem; border-top: 1px solid var(--coin); }
 /* A rock is the one thing on the calendar in coin: it is what the week is
    built around, and the only row that opens a sheet with rules in it. */
-.cal-item.rock { --cat: var(--coin); cursor: pointer; }
-.cal-item.rock .cal-title-text { font-weight: 600; }
-/* .cal-what stacks a business label over a title; a rock's mark, name and
-   person are one line. */
-.cal-item.rock .cal-what { display: block; }
-.cal-who { color: var(--ink-3); font-size: 0.85rem; }
-.cal-item.rock.missed { --cat: var(--brick); }
-.cal-item.rock.missed .cal-title-text { text-decoration: line-through; }
-.cal-item.rock.done { --cat: var(--bill); }
-.cal-item.rock.done .cal-title-text { text-decoration: none; }
+.ent.rock { --cat: var(--coin); background: var(--coin-wash); }
+.ent.rock .ent-title { font-weight: 600; }
+.ent.rock.ask .ent-sub { color: var(--coin); }
+.ent.rock.done { --cat: var(--bill); background: var(--bill-wash); }
+.ent.rock.done .ent-sub { color: var(--bill); }
+.ent.rock.missed { --cat: var(--brick); background: var(--brick-wash); }
+.ent.rock.missed .ent-title { text-decoration: line-through; }
+.ent.rock.missed .ent-sub { color: var(--brick); }
+
+/* ── the week: seven days without the routine ──────────────────────────── */
+.wk-day { padding: 8px 0 10px; border-top: 1px solid var(--rule-soft); }
+.wk-day:first-child { border-top: 0; padding-top: 0; }
+.wk-head { display: block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); text-decoration: none; }
+.wk-day.is-today .wk-head { color: var(--coin); }
+.wk-quiet { display: inline-block; margin: 6px 0 0 calc(2.9rem + 6px); font-size: 0.8rem; color: var(--ink-3); text-decoration: none; }
+
+/* ── the record: where each rock stands this week ──────────────────────── */
+/* A coin per rock that counts: struck when done, outlined while planned, a
+   dashed place for each still open up to the target, a tick at the minimum. */
+.rec-row { padding: 12px 0; border-top: 1px solid var(--rule-soft); }
+.rec-row:first-child { border-top: 0; padding-top: 2px; }
+.rec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-weight: 600; }
+.rec-head .num { font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.rec-row.below .rec-head .num { color: var(--brick); }
+.pips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.pip { width: 18px; height: 18px; border-radius: 50%; border: 1.5px dashed var(--rule-strong); }
+.pip.planned { border-style: solid; border-color: var(--coin); }
+.pip.done { border-style: solid; border-color: var(--coin); background: var(--coin); }
+.pip-min { width: 0; height: 24px; margin: 0 2px; border-left: 2px solid var(--ink-3); }
+.rec-sub { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.82rem; }
+.rec-sub .muted { font-size: inherit; }
+.rec-sub button { flex: 0 0 auto; }
+.rec-row.below .rec-sub .muted { color: var(--brick); }
+
+/* ── bottom sheets ─────────────────────────────────────────────────────── */
+/* What a tap opens comes up over the day that was tapped. Same raised paper
+   and strong rule as a popover; a scrim, not a shadow, sets it apart. */
+.scrim { position: fixed; inset: 0; z-index: 49; background: rgba(12, 10, 8, 0.55); }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; max-height: 88vh; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); background: var(--paper-raised); border-top: 1px solid var(--rule-strong); border-radius: var(--r-lg) var(--r-lg) 0 0; animation: sheet-up 0.16s ease-out; }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
+@media (min-width: 700px) {
+  .sheet { left: 50%; right: auto; width: 560px; margin-left: -280px; border: 1px solid var(--rule-strong); border-bottom: 0; }
+}
+.sheet h3 { margin: 0 40px 2px 0; font-size: 1.1rem; }
+.sheet h3 + .muted { margin: 0 0 12px; }
+.sheet-x { position: absolute; top: 8px; right: 8px; width: 40px; min-height: 40px; padding: 0; background: transparent; border: 0; color: var(--ink-3); font-size: 1.5rem; line-height: 1; }
+.sheet-main { gap: 8px; margin: 12px 0 4px; }
+.sheet-main button { flex: 1; min-height: 48px; }
+.sheet-delete { display: block; margin-top: 10px; padding: 10px 0; color: var(--brick); }
+.rock-move { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule-soft); }
+.rock-move .row { flex-wrap: nowrap; }
+.rock-move input[type="time"] { flex: 1; width: auto; }
+.rock-move button { flex: 0 0 auto; min-width: 96px; }
+.day-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.day-chip { position: relative; margin: 0; }
+.day-chip input { position: absolute; opacity: 0; inset: 0; width: 100%; margin: 0; cursor: pointer; }
+.day-chip span, .dur-chip, .cat-chip { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 40px; padding: 4px 12px; border: 1px solid var(--rule); border-radius: var(--r-md); background: transparent; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.day-chip small { font-size: 0.65rem; font-weight: 500; color: var(--ink-3); }
+.day-chip input:checked + span, .dur-chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.day-chip input:checked + span small { color: inherit; }
+.day-chip input:focus-visible + span { box-shadow: 0 0 0 3px var(--coin-ring); }
+.cat-chip { flex-direction: row; gap: 7px; }
+.cat-chip::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--cat); }
+.cat-chip.on { border-color: var(--ink); color: var(--ink); background: var(--rule-soft); }
+.cal-editor .field { margin: 0 0 12px; }
+.cal-editor .field .seg { margin: 6px 0 0; }
+.cal-editor .field .seg > button { min-height: 40px; }
+.cal-title-input { margin: 0 44px 14px 0; width: calc(100% - 44px) !important; font-size: 1.1rem; font-weight: 600; }
+.when-row { flex-wrap: nowrap; margin: 6px 0; }
+.when-row > input[type="date"] { flex: 1; width: auto; }
+.when-row > label { flex: 1; margin: 0; }
+.cal-editor .when-row .cal-allday { flex: 0 0 auto; white-space: nowrap; }
+.cal-more-fields { margin: 0 0 12px; padding-top: 10px; border-top: 1px solid var(--rule-soft); }
+.cal-more-fields > summary { cursor: pointer; color: var(--ink-2); font-size: 0.9rem; margin-bottom: 10px; }
+/* The one thing to add, where a thumb already is. */
+.cal-fab { position: fixed; right: 16px; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 14px); z-index: 25; width: 52px; height: 52px; padding: 0; border-radius: 50%; font-size: 1.6rem; line-height: 1; }
+@media (min-width: 700px) {
+  .cal-fab { position: static; display: block; width: auto; height: auto; margin: 16px 0 0 auto; padding: 10px 18px; border-radius: var(--r-md); font-size: 1rem; }
+  .cal-fab::after { content: " New event"; }
+}
+
+/* On the calendar the ledger strip folds to one line: the day needs the room. */
+@media (max-width: 699px) {
+  .on-calendar .strip { grid-template-columns: 1fr auto; grid-template-areas: "me partner"; padding: 8px 0 6px; }
+  .on-calendar .strip-brand, .on-calendar .strip-tally { display: none; }
+  .on-calendar .strip-me, .on-calendar .strip-partner { flex-direction: row; align-items: baseline; gap: 8px; }
+  .on-calendar .strip-amt, .on-calendar .strip-partner .strip-amt { font-size: 1rem; }
+  .on-calendar .card.cal { margin-top: 8px; }
+}
+
+/* ── rocks ─────────────────────────────────────────────────────────────── */
 .rock-mark { color: var(--coin); font-size: 0.8em; }
-.rock-status { margin-left: auto; font-size: 0.78rem; color: var(--ink-3); white-space: nowrap; }
-.cal-item.rock.waiting-on .rock-status { color: var(--coin); }
-.cal-item.rock.done .rock-status { color: var(--bill); }
-.cal-item.rock.missed .rock-status { color: var(--brick); }
-.agenda-day.is-today h3 { color: var(--coin); }
-.week-empty { margin: 0 0 4px; font-size: 0.85rem; }
-.rock-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; margin: 4px 0 10px; }
-.rock-count { display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-md); }
-.rock-count-name { font-size: 0.82rem; color: var(--ink-2); }
-.rock-count b { font-size: 1.3rem; font-weight: 600; color: var(--coin); }
-.rock-count .muted { font-size: 0.75rem; }
-.rock-count.below { border-color: var(--brick); background: var(--brick-wash); }
-.rock-count.below b { color: var(--brick); }
-.rock-makeup { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 8px; border: 1px dashed var(--brick); border-radius: var(--r-md); color: var(--brick); font-size: 0.9rem; }
 /* A proposal waiting on the person looking, and a paused week. Coin, like the
    rocks they are about; a pause is a state of the week, not an error. */
 .proposal, .week-paused, .rule-pending { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .proposal, .week-paused { padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--coin-ring); border-radius: var(--r-md); background: var(--coin-wash); font-size: 0.9rem; }
 .proposal-actions { gap: 6px; }
-.rules-link { margin: 0 0 6px; font-size: 0.85rem; }
+.rules-link { display: flex; gap: 18px; margin: 14px 0 0; font-size: 0.9rem; }
 .rule-row { padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .rule-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; }
 .rule-head .muted { font-weight: 400; font-family: var(--mono); font-size: 0.85rem; }
@@ -742,10 +854,6 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .pause-form select, .pause-form input[type="text"] { width: auto; flex: 1 1 140px; }
 .rules-h { margin: 22px 0 4px; font-size: 0.8rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.1em; }
 .rock-sheet h3 { margin: 0 0 2px; font-size: 1.05rem; }
-.rock-sheet .muted { margin: 0 0 10px; }
-.rock-move { align-items: center; }
-.rock-move select, .rock-move input[type="time"] { width: auto; flex: 1 1 110px; }
-.rock-move .field-label { flex: 1 1 100%; }
 .rock-min { margin: 8px 0; color: var(--ink-2); font-size: 0.9rem; }
 .rock-conflicts { margin: 4px 0 12px; }
 .rock-conflict { padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--coin-ring); border-radius: var(--r-md); background: var(--coin-wash); }
@@ -754,16 +862,6 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-editor .rock-choice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .cal-editor .rock-choice input[type="radio"] { width: auto; }
 .cal-editor .rock-choice select, .cal-editor .rock-choice input[type="time"] { width: auto; flex: 1 1 110px; }
-.cal-item.done .cal-title-text { text-decoration: line-through; }
-.cal-when { flex: 0 0 auto; color: var(--ink-3); font-size: 0.85rem; min-width: 7.5em; font-family: var(--mono); }
-.cal-what { display: flex; flex-direction: column; }
-.cal-business { font-size: 0.75rem; color: var(--ink-3); }
-@media (max-width: 420px) {
-  .cal-item { flex-direction: column; gap: 2px; }
-  .cal-when { min-width: 0; }
-}
-.cal-add { margin-top: 16px; }
-.cal-editor { margin-top: 12px; padding: 12px; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--paper); }
 .cal-editor label { display: block; margin-bottom: 10px; }
 .cal-editor input[type="text"], .cal-editor input[type="date"], .cal-editor input[type="time"],
 .cal-editor input[type="number"], .cal-editor select, .cal-editor textarea { width: 100%; }

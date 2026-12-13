@@ -79,6 +79,8 @@ function setView(name) {
   ['loginView', 'checkinView', 'dashView', 'adminView', 'inboxView', 'accountsView', 'notifyView', 'budgetView', 'calendarView'].forEach((v) => ($(v).hidden = true));
   $({ login: 'loginView', checkin: 'checkinView', dash: 'dashView', admin: 'adminView', inbox: 'inboxView', accounts: 'accountsView', notify: 'notifyView', budget: 'budgetView', calendar: 'calendarView' }[name]).hidden = false;
   $('loginBrand').hidden = name !== 'login';
+  // On the calendar the wallet strip folds to one line: the day needs the room.
+  document.body.classList.toggle('on-calendar', name === 'calendar');
   // The strip and the tabs are the shell: present on every signed-in screen.
   $('navMenu').hidden = !SIGNED_IN;
   $('strip').hidden = !SIGNED_IN;
@@ -101,7 +103,7 @@ function paintStripFromCache() {
   $('tally').textContent = 'Open Home to load your wallet.';
 }
 
-// #/inbox, #/accounts, #/budget(/history|/months) and #/calendar(/week|/agenda|/month|/day|/rules) are screens; anything else is the dashboard.
+// #/inbox, #/accounts, #/budget(/history|/months) and #/calendar(/day|/week|/month|/rocks|/rules) are screens; anything else is the dashboard.
 async function route() {
   if (!SIGNED_IN) { setView('login'); return; }
   const h = location.hash;
@@ -111,12 +113,12 @@ async function route() {
   if (h === '#/budget') { setView('budget'); await renderBudget('month'); return; }
   if (h === '#/budget/history') { setView('budget'); await renderBudget('history'); return; }
   if (h === '#/budget/months') { setView('budget'); await renderBudget('months'); return; }
-  if (h === '#/calendar') { setView('calendar'); await renderCalendar('week'); return; }
-  if (h.startsWith('#/calendar/week/')) { setView('calendar'); await renderCalendar('week', h.slice(16)); return; }
-  if (h === '#/calendar/rules') { setView('calendar'); await renderCalendar('rules'); return; }
-  if (h === '#/calendar/agenda') { setView('calendar'); await renderCalendar('agenda'); return; }
-  if (h.startsWith('#/calendar/month')) { setView('calendar'); await renderCalendar('month', h.slice(17)); return; }
-  if (h.startsWith('#/calendar/day/')) { setView('calendar'); await renderCalendar('day', h.slice(15)); return; }
+  if (h === '#/calendar' || h.startsWith('#/calendar/')) {
+    const [view, arg] = h.slice(11).split('/');
+    setView('calendar');
+    await renderCalendar(view || 'day', arg);
+    return;
+  }
   await showDashboard();
 }
 

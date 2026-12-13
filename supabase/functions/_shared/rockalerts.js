@@ -2,7 +2,7 @@
 // { title, body, url } that sendPush takes, so the wording is tested without
 // a phone or a database. Who gets one is decided by the caller.
 import { weekday } from './recur.js';
-import { weekTitle, weekStart } from './rocks.js';
+import { weekTitle } from './rocks.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -16,7 +16,10 @@ export function clock12(time) {
 /** 'Sat 19, 7:15 PM'. */
 export const whenLabel = (day, time) => WEEKDAYS[weekday(day) - 1] + ' ' + (+day.slice(8, 10)) + ', ' + clock12(time);
 
+// Where a tap lands: the day a rock is on, or the record for its week.
 const weekUrl = (week) => '#/calendar/week/' + week;
+const dayUrl = (day) => '#/calendar/day/' + day;
+const rocksUrl = (week) => '#/calendar/rocks/' + week;
 const RULES_URL = '#/calendar/rules';
 const MAX_TITLES = 3;
 
@@ -36,7 +39,7 @@ const VERB = { moved: 'moved', deleted: 'deleted', added: 'added' };
 export function changeAlert(actor, changes) {
   if (!changes.length) return null;
   const first = [...changes].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))[0];
-  const url = weekUrl(weekStart(first.day));
+  const url = dayUrl(first.day);
   if (changes.length === 1) {
     const c = changes[0];
     return {
@@ -61,7 +64,7 @@ export function makeupAlert({ rock, who, count, minimum, week }) {
   return {
     title: rock + ' needs a make-up',
     body: (who ? who + ' is' : 'You are') + ' at ' + count + ', minimum ' + minimum + ', this week.',
-    url: weekUrl(week),
+    url: rocksUrl(week),
   };
 }
 
@@ -81,15 +84,15 @@ export function ruleAlert(kind, { actor, rock, minimum, target, effectiveWeek, c
 export function pauseAlert(kind, { actor, week, reason }) {
   const span = weekTitle(week);
   if (kind === 'proposed') return { title: actor + ' proposes pausing ' + span, body: reason || 'Tap to approve or decline.', url: RULES_URL };
-  if (kind === 'approved') return { title: actor + ' approved pausing ' + span, body: 'No minimums or reminders that week.', url: weekUrl(week) };
+  if (kind === 'approved') return { title: actor + ' approved pausing ' + span, body: 'No minimums or reminders that week.', url: rocksUrl(week) };
   if (kind === 'declined') return { title: actor + ' declined pausing ' + span, body: 'The week stays as it is.', url: RULES_URL };
-  return { title: actor + ' ended the pause for ' + span, body: 'Minimums and reminders are back on.', url: weekUrl(week) };
+  return { title: actor + ' ended the pause for ' + span, body: 'Minimums and reminders are back on.', url: rocksUrl(week) };
 }
 
 export const reminderPush = (inst) => ({
   title: inst.title,
   body: 'Starts at ' + clock12(inst.time),
-  url: weekUrl(inst.week),
+  url: dayUrl(inst.day),
 });
 
 /** The evening nudge: every rock of theirs that ended without an answer. */
@@ -98,7 +101,7 @@ export function roundupPush(instances) {
   return {
     title: instances.length === 1 ? '1 rock needs a check-in' : instances.length + ' rocks need a check-in',
     body: listed(instances.map((i) => i.title)),
-    url: weekUrl(instances[instances.length - 1].week),
+    url: dayUrl(instances[instances.length - 1].day),
   };
 }
 
