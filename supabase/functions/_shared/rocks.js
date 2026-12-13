@@ -1,0 +1,185 @@
+// The rocks rules that need no database: what overlaps, what counts, where a
+// rock may move, and whether a set of resolutions clears an event to be saved.
+// Plain ES with no imports beyond recur.js, so the api function and the week
+// view in the browser decide from the same code. The one rule not here is the
+// minimum on delete, which a trigger enforces; canDelete mirrors it so the
+// screen can say "move it instead" before anyone taps.
+import { addDays, weekday } from './recur.js';
+
+// A rock may be moved to a slot inside these hours and on this grid.
+export const DAY_START = 6 * 60;
+export const DAY_END = 22 * 60;
+export const STEP = 15;
+
+/** The Monday of the week `day` falls in. */
+export const weekStart = (day) => addDays(day, 1 - weekday(day));
+
+/** 'HH:MM' (or 'HH:MM:SS') as minutes past midnight. */
+export const minuteOf = (time) => +String(time).slice(0, 2) * 60 + +String(time).slice(3, 5);
+
+export const timeOf = (minute) => ('0' + Math.floor(minute / 60)).slice(-2) + ':' + ('0' + (minute % 60)).slice(-2);
+
+/** Strict: something ending at 5:50 does not overlap something starting at 5:50. */
+export function overlaps(a, b) {
+  if (a.day !== b.day || !a.time || !b.time) return false;
+  const a0 = minuteOf(a.time), b0 = minuteOf(b.time);
+  return a0 < b0 + Number(b.minutes) && b0 < a0 + Number(a.minutes);
+}
+
+/** Null means both parents, so two entries miss each other only when each names a different one. */
+export const sharesPerson = (a, b) => !a || !b || a === b;
+
+/** An instance counts toward its week while it is planned or happened. */
+export const counted = (inst) => inst.status === 'scheduled' || inst.status === 'done';
+
+const sameCount = (a, b) => a.rockId === b.rockId && a.week === b.week && (a.person || null) === (b.person || null);
+
+/**
+ * One line per rock, or per person for an `each` rock: its count against the
+ * minimum and target for the instances given (one week's worth). `missed` is
+ * what turns a shortfall into a make-up prompt: a partial first week is below
+ * minimum without anybody having missed anything.
+ */
+export function rockCounts(rocks, slots, instances) {
+  const out = [];
+  for (const rock of [...rocks].sort((a, b) => a.sort - b.sort)) {
+    const mine = instances.filter((i) => i.rockId === rock.id);
+    const people = rock.counted === 'each'
+      ? [...new Set(slots.filter((s) => s.rockId === rock.id).map((s) => s.person).concat(mine.map((i) => i.person)).filter(Boolean))].sort()
+      : [null];
+    for (const person of people) {
+      const rows = mine.filter((i) => (i.person || null) === person);
+      const count = rows.filter(counted).length;
+      const missed = rows.filter((i) => i.status === 'missed').length;
+      out.push({
+        rockId: rock.id, name: rock.name, emoji: rock.emoji, person,
+        count, missed, minimum: rock.minimum, target: rock.target,
+        below: count < rock.minimum,
+        needsMakeup: count < rock.minimum && missed > 0,
+      });
+    }
+  }
+  return out;
+}
+
+/** Rule 6, as the trigger computes it. */
+export function canDelete(rock, instances, inst) {
+  const others = instances.filter((i) => i.id !== inst.id && sameCount(i, inst) && counted(i)).length;
+  return others >= rock.minimum;
+}
+
+/** now is { day, minute } in Denver. */
+export const hasEnded = (inst, now) =>
+  inst.day < now.day || (inst.day === now.day && minuteOf(inst.time) + Number(inst.minutes) <= now.minute);
+
+export const needsCheckIn = (inst, now) => inst.status === 'scheduled' && hasEnded(inst, now);
+
+/** Answers are taken through the Sunday after the instance's own week. */
+export const checkInOpen = (inst, today) => today <= addDays(inst.week, 13);
+
+/**
+ * May `inst` start at `day` `time`? ctx.now bounds it to the future; ctx.block
+ * is the event being saved, which a rock displaced by it must not land back
+ * under. Returns '' when it may, or the reason it may not.
+ */
+export function slotProblem(inst, day, time, instances, ctx) {
+  const start = minuteOf(time);
+  const minutes = Number(inst.minutes);
+  if (weekStart(day) !== inst.week) return 'a rock can only move within its own week';
+  if (start % STEP) return 'pick a time on the quarter hour';
+  if (start < DAY_START || start + minutes > DAY_END) return 'a rock has to fit between 6:00 AM and 10:00 PM';
+  const now = ctx.now;
+  if (day < now.day || (day === now.day && start < now.minute)) return 'that time has already passed';
+  const at = { day, time, minutes };
+  const clash = instances.find((i) => i.id !== inst.id && counted(i) && sharesPerson(i.person, inst.person) && overlaps(i, at));
+  if (clash) return 'that overlaps ' + clash.title;
+  for (const b of ctx.block || []) {
+    if (sharesPerson(b.who, inst.person) && overlaps(b, at)) return 'that is still under the event you are saving';
+  }
+  return '';
+}
+
+export const isOpenSlot = (inst, day, time, instances, ctx) => !slotProblem(inst, day, time, instances, ctx);
+
+/** Rule 9's question: is there anywhere left this week for it to go? */
+export function hasOpenSlot(inst, instances, ctx) {
+  const last = addDays(inst.week, 6);
+  for (let day = ctx.now.day > inst.week ? ctx.now.day : inst.week; day <= last; day = addDays(day, 1)) {
+    for (let m = DAY_START; m + Number(inst.minutes) <= DAY_END; m += STEP) {
+      if (isOpenSlot(inst, day, timeOf(m), instances, ctx)) return true;
+    }
+  }
+  return false;
+}
+
+/** Timed occurrences from today on, as blocks carrying who they are for. */
+export const blocksOf = (occurrences, who, now) =>
+  occurrences.filter((o) => o.time && o.minutes && o.day >= now.day)
+    .map((o) => ({ day: o.day, time: o.time, minutes: Number(o.minutes), who: who || null }));
+
+/**
+ * Rule 8: the scheduled rock instances an event's occurrences sit on top of.
+ * An instance that has already ended is history, not a conflict.
+ */
+export function findConflicts(blocks, instances, now) {
+  return instances.filter((i) =>
+    i.status === 'scheduled' && !hasEnded(i, now) &&
+    blocks.some((b) => sharesPerson(b.who, i.person) && overlaps(b, i)));
+}
+
+/** What the browser needs to offer the right buttons for each conflict. */
+export function describeConflicts(conflicts, rocks, instances, ctx) {
+  const byId = Object.fromEntries(rocks.map((r) => [r.id, r]));
+  return conflicts.map((i) => ({
+    id: i.id, rockId: i.rockId, title: i.title, person: i.person || null,
+    day: i.day, time: i.time, minutes: Number(i.minutes),
+    canDelete: canDelete(byId[i.rockId], instances, i),
+    hasOpenSlot: hasOpenSlot(i, instances, ctx),
+  }));
+}
+
+/**
+ * Check resolutions against the rules and play them forward, each seeing the
+ * ones before it: two dinners cannot both be "the one spare", and two rocks
+ * cannot both move to the same hour. Returns the writes to make, or the first
+ * reason the set does not hold. Nothing is partly accepted.
+ */
+export function applyResolutions({ rocks, instances, conflicts, resolutions, block, now }) {
+  const byId = Object.fromEntries(rocks.map((r) => [r.id, r]));
+  let state = instances.map((i) => ({ ...i }));
+  const ops = [];
+  for (const c of conflicts) {
+    const res = (resolutions || []).find((r) => r.id === c.id);
+    if (!res) return { ok: false, error: c.title + ' still needs a decision' };
+    const inst = state.find((i) => i.id === c.id);
+    if (res.delete) {
+      if (!canDelete(byId[inst.rockId], state, inst)) {
+        return { ok: false, error: byId[inst.rockId].name + ' is at its minimum of ' + byId[inst.rockId].minimum + ' this week. Move it instead.' };
+      }
+      inst.status = 'deleted';
+      ops.push({ id: inst.id, delete: true });
+    } else {
+      const problem = slotProblem(inst, res.day, res.time, state, { now, block });
+      if (problem) return { ok: false, error: inst.title + ': ' + problem };
+      inst.day = res.day;
+      inst.time = res.time;
+      ops.push({ id: inst.id, day: res.day, time: res.time });
+    }
+  }
+  // A move can only land clear of the event, so this holds by construction;
+  // it is checked anyway because it is the promise the save makes.
+  const left = findConflicts(block, state, now);
+  if (left.length) return { ok: false, error: left[0].title + ' is still under this event' };
+  return { ok: true, ops };
+}
+
+/** Did an edit change when the event happens or who it is for? A new title is not that. */
+export function eventTimingChanged(prev, next) {
+  if (!prev) return true;
+  const t = (v) => (v ? String(v).slice(0, 5) : null);
+  return prev.day !== next.day || t(prev.time) !== t(next.time) ||
+    (prev.minutes == null ? null : Number(prev.minutes)) !== (next.minutes == null ? null : Number(next.minutes)) ||
+    JSON.stringify(prev.repeat || null) !== JSON.stringify(next.repeat || null) ||
+    (prev.repeatUntil || null) !== (next.repeatUntil || null) ||
+    (prev.who || null) !== (next.who || null);
+}

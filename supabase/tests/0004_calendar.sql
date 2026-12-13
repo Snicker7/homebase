@@ -7,7 +7,7 @@ select has_table('public', 'event_exceptions', 'event_exceptions exists');
 select has_table('public', 'office_items', 'office_items exists');
 
 -- The seeded set: six family categories and three the importer owns.
-select is((select count(*)::int from public.event_categories), 9, 'nine categories are seeded');
+select is((select count(*)::int from public.event_categories), 10, 'nine calendar categories, plus Routine from the rocks migration');
 select is((select count(*)::int from public.event_categories where system), 3, 'three are system rows');
 select is((select color from public.event_categories where id = 'family'), '#57c785', 'family keeps its color');
 
@@ -47,7 +47,7 @@ reset role;
 -- leave the calendar empty with no error anywhere, so read them as the role the
 -- browser actually holds.
 set local role authenticated;
-select is((select count(*)::int from public.event_categories), 9, 'authenticated reads event_categories');
+select is((select count(*)::int from public.event_categories), 10, 'authenticated reads event_categories');
 select is((select count(*)::int from public.events), 0, 'authenticated reads events');
 select is((select count(*)::int from public.event_exceptions), 0, 'authenticated reads event_exceptions');
 select is((select count(*)::int from public.office_items), 0, 'authenticated reads office_items');
