@@ -17,7 +17,7 @@ delete from public.ledger;
 delete from public.habit_state;
 -- Rock slots and instances name people, and instances refuse a row-by-row
 -- delete, so they are truncated before the people they point at can go.
-truncate public.rock_instances, public.rock_weeks, public.rock_slots;
+truncate public.rock_instances, public.rock_weeks, public.rock_slots, public.rule_changes, public.week_pauses, public.rock_nudges;
 delete from public.push_subscriptions;
 delete from public.people;
 delete from public.settings;

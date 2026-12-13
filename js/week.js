@@ -2,11 +2,11 @@
 // counters that say where each rock stands, and the sheet a rock opens. The
 // rules are in rocks.js and the HTML in weekhtml.js; this file reads, wires
 // and asks the api function to write.
-import { sb, api } from './api.js';
+import { sb, api, getSession } from './api.js';
 import { $, esc, denverToday } from './util.js';
 import { addDays } from '../supabase/functions/_shared/recur.js';
-import { weekStart, rockCounts, canDelete } from '../supabase/functions/_shared/rocks.js';
-import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, sheetHtml, addSheetHtml } from './weekhtml.js';
+import { weekStart, rockCounts, canDelete, rulesForWeek } from '../supabase/functions/_shared/rocks.js';
+import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, sheetHtml, addSheetHtml, proposalsHtml, pausedHtml } from './weekhtml.js';
 
 // Denver's day and minutes past midnight, whatever zone the phone is in.
 export function denverNow() {
@@ -32,21 +32,40 @@ export function loadNames() {
   return namesOnce;
 }
 
+/** Every rule change and pause still in play: proposed, or approved and not yet history. */
+export async function loadProposals() {
+  const [changes, pauses, session] = await Promise.all([
+    rows(sb.from('rule_changes').select('id,rock_id,minimum,target,status,proposed_by,effective_week').in('status', ['proposed', 'approved'])),
+    rows(sb.from('week_pauses').select('id,week,reason,status,proposed_by,decided_by').in('status', ['proposed', 'approved'])),
+    getSession(),
+  ]);
+  return {
+    me: ((session && session.user && session.user.email) || '').toLowerCase(),
+    changes: changes.map((c) => ({ id: c.id, rockId: c.rock_id, minimum: c.minimum, target: c.target, status: c.status, proposedBy: c.proposed_by, effectiveWeek: c.effective_week })),
+    pauses: pauses.map((p) => ({ id: p.id, week: p.week, reason: p.reason, status: p.status, proposedBy: p.proposed_by, decidedBy: p.decided_by })),
+  };
+}
+
 // The week the screen last loaded. A tap on a rock is answered from this
 // rather than a second read.
 let STATE = null;
 
 /** Everything about one week's rocks. Deleted instances never reach the screen. */
 export async function loadWeek(week) {
-  const [rocks, slots, generated, instances, names] = await Promise.all([
+  const [rocks, slots, generated, instances, names, asks] = await Promise.all([
     rows(sb.from('rocks').select('*').order('sort')),
     rows(sb.from('rock_slots').select('rock_id,person')),
     rows(sb.from('rock_weeks').select('week').eq('week', week)),
     rows(sb.from('rock_instances').select('id,rock_id,person,week,day,time,minutes,title,status').eq('week', week).neq('status', 'deleted')),
     loadNames(),
+    loadProposals(),
   ]);
   STATE = {
-    week, rocks, names,
+    // The rocks as this week sees them: an approved change already governs
+    // its weeks, and a paused week has no minimums.
+    week, names, asks, allRocks: rocks,
+    rocks: rulesForWeek(rocks, asks.changes, asks.pauses, week),
+    pause: asks.pauses.find((p) => p.week === week && p.status === 'approved') || null,
     slots: slots.map((s) => ({ rockId: s.rock_id, person: s.person })),
     generated: generated.length > 0,
     instances: instances.map((i) => ({
@@ -93,7 +112,12 @@ export async function renderWeek(body, arg, cal) {
     days += '<section class="agenda-day' + (day === today ? ' is-today' : '') + '"><h3>' + esc(dayHeading(day, today)) + '</h3>' +
       (inner || '<p class="muted week-empty">Nothing planned.</p>') + '</section>';
   }
-  body.innerHTML = countersHtml(counts, st.names) + makeupHtml(counts, st.names, canAdd) + '<div class="agenda">' + days + '</div>';
+  body.innerHTML =
+    proposalsHtml(st.asks.changes, st.asks.pauses.filter((p) => p.week >= thisWeek), { me: st.asks.me, names: st.names, rocks: st.allRocks }) +
+    pausedHtml(st.pause) +
+    countersHtml(counts, st.names) + makeupHtml(counts, st.names, canAdd) +
+    '<p class="rules-link"><a href="#/calendar/rules" class="link-btn">Rules and pauses</a></p>' +
+    '<div class="agenda">' + days + '</div>';
 }
 
 /* ── the sheet ───────────────────────────────────────────────────────────── */

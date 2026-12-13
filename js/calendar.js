@@ -10,6 +10,7 @@ import { monthMatrix, monthBounds, monthTitle, shiftMonth, groupByDay, dayLabel,
 import { weekStart } from '../supabase/functions/_shared/rocks.js';
 import { renderWeek, loadWeek, loadNames, dayRowsHtml, denverNow, onRockChange, closeSheet } from './week.js';
 import { conflictsHtml } from './weekhtml.js';
+import { renderRules, onRulesChange } from './rules.js';
 
 const AGENDA_DAYS = 42;
 let CATS = {};
@@ -87,6 +88,7 @@ export async function renderCalendar(view, arg) {
     if (view === 'month') await renderMonth(body, arg || denverToday().slice(0, 7));
     else if (view === 'day') await renderDay(body, arg || denverToday());
     else if (view === 'agenda') await renderAgenda(body);
+    else if (view === 'rules') await renderRules(body);
     else await renderWeek(body, arg, { loadWindow, itemRow });
   } catch (err) {
     body.innerHTML = '<p class="cal-error">' + esc(err.message) + '</p>';
@@ -369,7 +371,7 @@ function closeEditor() { $('calEditor').hidden = true; editing = null; showConfl
 const currentView = () => {
   const h = location.hash;
   return h.startsWith('#/calendar/month') ? 'month' : h.startsWith('#/calendar/day/') ? 'day'
-    : h.startsWith('#/calendar/agenda') ? 'agenda' : 'week';
+    : h.startsWith('#/calendar/agenda') ? 'agenda' : h.startsWith('#/calendar/rules') ? 'rules' : 'week';
 };
 const currentArg = () => {
   const h = location.hash;
@@ -380,6 +382,7 @@ const currentArg = () => {
 };
 
 onRockChange(() => renderCalendar(currentView(), currentArg()));
+onRulesChange(() => renderCalendar(currentView(), currentArg()));
 
 // A repeating event asks which it means; a one-off has only one answer.
 async function askScope(occurrence) {

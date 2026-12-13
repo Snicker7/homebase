@@ -29,6 +29,35 @@ export function overlaps(a, b) {
 /** Null means both parents, so two entries miss each other only when each names a different one. */
 export const sharesPerson = (a, b) => !a || !b || a === b;
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthDay = (day) => MONTHS[+day.slice(5, 7) - 1] + ' ' + (+day.slice(8, 10));
+
+/** "Dec 14 – 20", or "Dec 28 – Jan 3" across a month. */
+export function weekTitle(week) {
+  const end = addDays(week, 6);
+  return monthDay(week) + ' – ' + (end.slice(5, 7) === week.slice(5, 7) ? +end.slice(8, 10) : monthDay(end));
+}
+
+/**
+ * The rocks as one week sees them. A paused week has no minimums; otherwise
+ * an approved change governs every week from its effective week on, from the
+ * moment it is approved. rock_minimum in SQL gives the delete guard the same
+ * answer. changes: [{ rockId, minimum, target, status, effectiveWeek }];
+ * pauses: [{ week, status }].
+ */
+export function rulesForWeek(rocks, changes, pauses, week) {
+  const paused = (pauses || []).some((p) => p.week === week && p.status === 'approved');
+  return rocks.map((rock) => {
+    const c = (changes || []).find((x) => x.rockId === rock.id && x.status === 'approved' && x.effectiveWeek <= week);
+    const rule = c ? { ...rock, minimum: Number(c.minimum), target: Number(c.target) } : { ...rock };
+    return paused ? { ...rule, minimum: 0, paused: true } : rule;
+  });
+}
+
+/** `rocks` is one week's list, or a (rockId, week) lookup when instances span weeks. */
+export const ruleOf = (rocks, inst) =>
+  (typeof rocks === 'function' ? rocks(inst.rockId, inst.week) : rocks.find((r) => r.id === inst.rockId));
+
 /** An instance counts toward its week while it is planned or happened. */
 export const counted = (inst) => inst.status === 'scheduled' || inst.status === 'done';
 
@@ -54,6 +83,7 @@ export function rockCounts(rocks, slots, instances) {
       out.push({
         rockId: rock.id, name: rock.name, emoji: rock.emoji, person,
         count, missed, minimum: rock.minimum, target: rock.target,
+        paused: !!rock.paused,
         below: count < rock.minimum,
         needsMakeup: count < rock.minimum && missed > 0,
       });
@@ -129,11 +159,10 @@ export function findConflicts(blocks, instances, now) {
 
 /** What the browser needs to offer the right buttons for each conflict. */
 export function describeConflicts(conflicts, rocks, instances, ctx) {
-  const byId = Object.fromEntries(rocks.map((r) => [r.id, r]));
   return conflicts.map((i) => ({
     id: i.id, rockId: i.rockId, title: i.title, person: i.person || null,
     day: i.day, time: i.time, minutes: Number(i.minutes),
-    canDelete: canDelete(byId[i.rockId], instances, i),
+    canDelete: canDelete(ruleOf(rocks, i), instances, i),
     hasOpenSlot: hasOpenSlot(i, instances, ctx),
   }));
 }
@@ -145,7 +174,6 @@ export function describeConflicts(conflicts, rocks, instances, ctx) {
  * reason the set does not hold. Nothing is partly accepted.
  */
 export function applyResolutions({ rocks, instances, conflicts, resolutions, block, now }) {
-  const byId = Object.fromEntries(rocks.map((r) => [r.id, r]));
   let state = instances.map((i) => ({ ...i }));
   const ops = [];
   for (const c of conflicts) {
@@ -153,8 +181,9 @@ export function applyResolutions({ rocks, instances, conflicts, resolutions, blo
     if (!res) return { ok: false, error: c.title + ' still needs a decision' };
     const inst = state.find((i) => i.id === c.id);
     if (res.delete) {
-      if (!canDelete(byId[inst.rockId], state, inst)) {
-        return { ok: false, error: byId[inst.rockId].name + ' is at its minimum of ' + byId[inst.rockId].minimum + ' this week. Move it instead.' };
+      const rule = ruleOf(rocks, inst);
+      if (!canDelete(rule, state, inst)) {
+        return { ok: false, error: rule.name + ' is at its minimum of ' + rule.minimum + ' this week. Move it instead.' };
       }
       inst.status = 'deleted';
       ops.push({ id: inst.id, delete: true });

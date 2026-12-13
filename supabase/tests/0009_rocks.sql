@@ -9,7 +9,7 @@ select is((select count(*)::int from public.rocks), 6, 'six rocks are seeded');
 -- The whole file rolls back, so clearing first costs nothing and makes the
 -- counts below mean what they say.
 -- Truncate, not delete: the guard refuses to remove an instance row by row.
-truncate public.rock_instances, public.rock_weeks, public.rock_slots;
+truncate public.rock_instances, public.rock_weeks, public.rock_slots, public.rule_changes, public.week_pauses, public.rock_nudges;
 
 insert into public.people (email, name) values ('ann@x.com', 'Ann'), ('bo@x.com', 'Bo') on conflict do nothing;
 

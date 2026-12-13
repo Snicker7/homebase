@@ -254,3 +254,31 @@ test('eventTimingChanged ignores a title and catches everything about when and w
   assert.strictEqual(eventTimingChanged(ev, { ...ev, repeatUntil: day(6) }), true);
   assert.strictEqual(eventTimingChanged(ev, { ...ev, who: SAM }), true);
 });
+
+/* ── the rule in force for a week ──────────────────────────────────────── */
+test('rulesForWeek applies an approved change from its effective week, and zeroes a paused week', async () => {
+  const { rulesForWeek, ruleOf, weekTitle } = await import('./rocks.js');
+  const base = [{ id: 'dinners', name: 'Dinners', minimum: 5, target: 7 }, { id: 'workouts', name: 'Workouts', minimum: 4, target: 6 }];
+  const changes = [
+    { rockId: 'dinners', minimum: 4, target: 6, status: 'approved', effectiveWeek: '2026-12-21' },
+    { rockId: 'workouts', minimum: 2, target: 6, status: 'proposed', effectiveWeek: null },
+  ];
+  const pauses = [{ week: '2026-12-28', status: 'approved' }, { week: '2026-12-14', status: 'proposed' }];
+  const min = (week) => rulesForWeek(base, changes, pauses, week).map((r) => r.minimum);
+  assert.deepStrictEqual(min('2026-12-14'), [5, 4], 'before the change, and a proposed pause is not a pause');
+  assert.deepStrictEqual(min('2026-12-21'), [4, 4], 'the approved change governs; the proposed one does not');
+  assert.strictEqual(rulesForWeek(base, changes, pauses, '2026-12-21')[0].target, 6);
+  assert.deepStrictEqual(min('2026-12-28'), [0, 0], 'a paused week has no minimums, whatever is pending');
+  assert.strictEqual(rulesForWeek(base, changes, pauses, '2026-12-28')[0].paused, true);
+  assert.strictEqual(base[0].minimum, 5, 'the input is left alone');
+  assert.strictEqual(ruleOf(base, { rockId: 'workouts', week: 'x' }).name, 'Workouts');
+  assert.strictEqual(ruleOf((id, week) => ({ id, week }), { rockId: 'a', week: 'w' }).week, 'w');
+  assert.strictEqual(weekTitle('2026-12-28'), 'Dec 28 – Jan 3');
+});
+
+test('a paused week counts without flagging anything', async () => {
+  const { rockCounts } = await import('./rocks.js');
+  const rocks = [{ id: 'date-night', name: 'Date night', emoji: '', counted: 'shared', minimum: 0, target: 1, sort: 1, paused: true }];
+  const [c] = rockCounts(rocks, [], [{ id: 'a', rockId: 'date-night', person: null, week: 'w', status: 'missed' }]);
+  assert.deepStrictEqual([c.count, c.paused, c.below, c.needsMakeup], [0, true, false, false]);
+});

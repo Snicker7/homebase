@@ -426,6 +426,10 @@ import_map = "./functions/deno.json"
 verify_jwt = false
 import_map = "./functions/deno.json"
 
+[functions.remind]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
 [functions.plaid]
 verify_jwt = false
 import_map = "./functions/deno.json"

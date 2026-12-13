@@ -11,7 +11,9 @@ import * as cal from '../_shared/caldb.js';
 import { CAL_ACTIONS, validateEvent, validateOccurrence, validateEventCategory, validateId } from '../_shared/calactions.js';
 import { importFeed } from '../_shared/officefeed.js';
 import { PUSH_ACTIONS, validateSubscription, validateEndpoint } from '../_shared/pushactions.js';
-import { saveSubscription, deleteSubscription, sendPush } from '../_shared/push.js';
+import { saveSubscription, deleteSubscription, sendPush, sendAlerts, vapidReady } from '../_shared/push.js';
+import { RULE_ACTIONS, validateRulePropose, validateDecide, validateProposalId, validatePausePropose } from '../_shared/ruleactions.js';
+import { ruleAction } from '../_shared/ruledb.js';
 import { tzDate, tzNow } from '../_shared/clock.js';
 import { ROCK_ACTIONS, validateWeek, validateCheckIn, validateMove, validateAdd, validateInstanceId, validateResolutions } from '../_shared/rockactions.js';
 import { rockAction, saveEventChecked, saveOccurrenceChecked } from '../_shared/rockdb.js';
@@ -19,6 +21,20 @@ import { rockAction, saveEventChecked, saveOccurrenceChecked } from '../_shared/
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
 const mail = createResendMailer({ apiKey: env.resendKey, from: env.mailFrom, replyTo: env.mailReplyTo });
+
+type Alert = { to: string[]; message: { title: string; body: string; url: string } };
+
+// What a committed write wants the other phone told. Sent after the response:
+// a slow push service must not make a move feel slow, and a failed push must
+// not turn a saved move into an error.
+function tell(alerts: Alert[]) {
+  if (!alerts.length || !vapidReady(env.vapid)) return;
+  const work = sendAlerts({ sql, vapid: env.vapid }, alerts).then((out: { failures: string[] }) => {
+    if (out.failures.length) console.log('alerts', JSON.stringify(out.failures));
+  });
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (rt && rt.waitUntil) rt.waitUntil(work);
+}
 
 // Requests served by this isolate so far; 1 means a cold start.
 let served = 0;
@@ -90,7 +106,9 @@ Deno.serve(async (req) => {
         if ('error' in r) return json({ ok: false, error: r.error }, 400, cors);
         // A save over a rock comes back refused, with the rocks it has to
         // settle first; that is an answer, not a failure, so it is a 200.
-        const out = await saveEventChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user });
+        const alerts: Alert[] = [];
+        const out = await saveEventChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user, alerts });
+        tell(alerts);
         return json(out, out.notFound ? 404 : 200, cors);
       }
       if (p.action === 'eventDelete') {
@@ -106,7 +124,9 @@ Deno.serve(async (req) => {
         if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
         const r = validateResolutions(p.resolutions);
         if ('error' in r) return json({ ok: false, error: r.error }, 400, cors);
-        const out = await saveOccurrenceChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user });
+        const alerts: Alert[] = [];
+        const out = await saveOccurrenceChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user, alerts });
+        tell(alerts);
         return json(out, out.notFound ? 404 : 200, cors);
       }
       if (p.action === 'calCategorySave') {
@@ -146,7 +166,28 @@ Deno.serve(async (req) => {
       };
       const v = validators[String(p.action)](p);
       if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
-      return json(await rockAction(sql, String(p.action), v, { now: tzNow(new Date()), user: p.user }), 200, cors);
+      const alerts: Alert[] = [];
+      const out = await rockAction(sql, String(p.action), v, { now: tzNow(new Date()), user: p.user, alerts });
+      tell(alerts);
+      return json(out, 200, cors);
+    } catch (e) {
+      return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
+    }
+  }
+
+  // Rule changes and paused weeks: one parent proposes, the other decides.
+  if (RULE_ACTIONS.includes(String(p.action))) {
+    try {
+      const validators: Record<string, (p: Record<string, unknown>) => Record<string, unknown>> = {
+        rulePropose: validateRulePropose, ruleDecide: validateDecide, ruleWithdraw: validateProposalId,
+        pausePropose: validatePausePropose, pauseDecide: validateDecide, pauseEnd: validateProposalId,
+      };
+      const v = validators[String(p.action)](p);
+      if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
+      const alerts: Alert[] = [];
+      const out = await ruleAction(sql, String(p.action), v, { now: tzNow(new Date()), user: p.user, alerts });
+      tell(alerts);
+      return json(out, 200, cors);
     } catch (e) {
       return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }
