@@ -8,7 +8,8 @@ import { importFeed } from '../_shared/officefeed.js';
 import { tzDate, tzHourStr } from '../_shared/clock.js';
 import { gatherDigest, digestDays, renderDigest } from '../_shared/caldigest.js';
 import { digestPush, pushOrMail } from '../_shared/push.js';
-import { backupIfDue } from '../_shared/backup.js';
+import { backupIfDue, mailBackup } from '../_shared/backup.js';
+import { reportTrouble } from '../_shared/trouble.js';
 import { ensureWeeks } from '../_shared/rockdb.js';
 
 const env = readEnv();
@@ -72,6 +73,9 @@ Deno.serve(async (req) => {
     if (env.serviceKey) {
       const made = await backupIfDue(sql, { supabaseUrl: env.supabaseUrl, serviceKey: env.serviceKey }, tzDate(new Date()));
       if (made) console.log('backup', JSON.stringify(made));
+      // The copy outside Supabase. Its own failure is reported like any other;
+      // the stored backup is already safe.
+      if (made) await mailBackup(sql, mail, made);
     }
   } catch (e) {
     result.failures.push('backup — ' + ((e as Error)?.message || e));
@@ -112,6 +116,7 @@ Deno.serve(async (req) => {
     result.ok = false;
   }
   console.log('dispatch', JSON.stringify(result));
+  await reportTrouble({ sql, vapid: env.vapid, mail }, 'Hourly job', result.failures, tzDate(new Date()));
   // 500 on failure so the cron log shows the hour red.
   return json(result, result.ok ? 200 : 500, cors);
 });

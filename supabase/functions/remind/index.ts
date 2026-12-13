@@ -8,6 +8,7 @@ import { tzNow } from '../_shared/clock.js';
 import { gatherTimed } from '../_shared/remind.js';
 import { gatherEventReminders } from '../_shared/eventremind.js';
 import { sendAlerts, vapidReady } from '../_shared/push.js';
+import { reportTrouble } from '../_shared/trouble.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
@@ -34,6 +35,8 @@ Deno.serve(async (req) => {
     result.ok = false;
   }
   if (result.due || !result.ok) console.log('remind', JSON.stringify(result));
+  // Push only: this function never mails, as the note at the top says.
+  await reportTrouble({ sql, vapid: env.vapid }, 'Reminders', result.failures, tzNow(new Date()).day);
   // 500 on failure so the cron log shows the tick red.
   return json(result, result.ok ? 200 : 500, cors);
 });

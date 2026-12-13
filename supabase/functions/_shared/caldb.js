@@ -11,7 +11,7 @@ export async function listSeries(sql, showFrom, showTo) {
   const rows = await sql`
     select id, title, notes, category_id, to_char(day, 'YYYY-MM-DD') as day,
            to_char(time, 'HH24:MI') as time, minutes, repeat,
-           to_char(repeat_until, 'YYYY-MM-DD') as repeat_until, who
+           to_char(repeat_until, 'YYYY-MM-DD') as repeat_until, who, remind
       from events
      where day <= ${to}
        and (case when repeat is null then day >= ${from}
@@ -20,7 +20,7 @@ export async function listSeries(sql, showFrom, showTo) {
   return rows.map((r) => ({
     id: r.id, title: r.title, notes: r.notes, categoryId: r.category_id,
     day: r.day, time: r.time, minutes: r.minutes,
-    repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null,
+    repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null, remind: r.remind,
   }));
 }
 
@@ -38,14 +38,15 @@ export async function saveEvent(sql, ev) {
     const [row] = await sql`
       update events set title = ${ev.title}, notes = ${ev.notes}, category_id = ${ev.categoryId},
              day = ${ev.day}, time = ${ev.time}, minutes = ${ev.minutes},
-             repeat = ${repeat}, repeat_until = ${ev.repeatUntil}, who = ${ev.who || null}, updated_at = now()
+             repeat = ${repeat}, repeat_until = ${ev.repeatUntil}, who = ${ev.who || null},
+             remind = ${ev.remind == null ? 60 : ev.remind}, updated_at = now()
        where id = ${ev.id} returning id`;
     return row ? row.id : null;
   }
   const [row] = await sql`
-    insert into events (title, notes, category_id, day, time, minutes, repeat, repeat_until, who, created_by)
+    insert into events (title, notes, category_id, day, time, minutes, repeat, repeat_until, who, remind, created_by)
     values (${ev.title}, ${ev.notes}, ${ev.categoryId}, ${ev.day}, ${ev.time}, ${ev.minutes},
-            ${repeat}, ${ev.repeatUntil}, ${ev.who || null}, ${ev.user})
+            ${repeat}, ${ev.repeatUntil}, ${ev.who || null}, ${ev.remind == null ? 60 : ev.remind}, ${ev.user})
     returning id`;
   return row.id;
 }

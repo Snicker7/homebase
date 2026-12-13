@@ -185,3 +185,45 @@ export function monthBarsHtml(entries, max) {
     (e.color ? ' style="--cat:' + esc(e.color) + '"' : '') + ' title="' + esc(e.title) + '"></span>').join('');
   return bars + (sorted.length > max ? '<span class="cal-more">+' + (sorted.length - max) + '</span>' : '');
 }
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const UPCOMING_MAX = 200;
+
+/**
+ * What is ahead, for the list that looks years out: every one-off event, and
+ * only the next occurrence of anything that repeats, so a weekly event is one
+ * line and not two hundred. occurrences are sorted by day and time already.
+ */
+export function upcomingItems(occurrences) {
+  const seen = new Set();
+  const out = [];
+  for (const o of occurrences) {
+    if (o.repeating) {
+      if (seen.has(o.eventId)) continue;
+      seen.add(o.eventId);
+    }
+    out.push(o);
+    if (out.length === UPCOMING_MAX) break;
+  }
+  return out;
+}
+
+/** The list itself, under a heading per month. Each row carries its words lower-cased for the search box. */
+export function upcomingHtml(items, names) {
+  if (!items.length) return '<p class="muted">Nothing ahead on the calendar.</p>';
+  let month = '';
+  let html = '';
+  for (const o of items) {
+    const ym = o.day.slice(0, 7);
+    if (ym !== month) {
+      month = ym;
+      html += '<h3 class="up-month">' + MONTH_NAMES[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4) + '</h3>';
+    }
+    const who = o.who && names[o.who] ? names[o.who] : '';
+    const sub = [o.time ? clockShort(o.time) : 'all day', o.repeating ? 'repeats' : '', who].filter(Boolean).join(' · ');
+    html += '<a class="up-row" href="#/calendar/day/' + o.day + '" data-text="' + esc((o.title + ' ' + (o.notes || '')).toLowerCase()) + '">' +
+      '<span class="up-day num">' + esc(dayTitle(o.day)) + '</span>' +
+      '<span class="up-what"><b>' + esc(o.title) + '</b><span class="muted">' + esc(sub) + '</span></span></a>';
+  }
+  return html;
+}

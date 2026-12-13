@@ -5,6 +5,8 @@ import { corsHeaders, json } from '../_shared/cors.js';
 import { createPlaid } from '../_shared/plaid.js';
 import { makeSyncItem } from '../_shared/banksyncrun.js';
 import * as db from '../_shared/bankdb.js';
+import { reportTrouble } from '../_shared/trouble.js';
+import { tzDate } from '../_shared/clock.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
@@ -83,6 +85,11 @@ Deno.serve(async (req) => {
       for (const item of items) results.push(await syncItem(item as Item));
       const ok = results.every((r) => r.status === 'ok');
       console.log('plaid sync', JSON.stringify(results.map((r) => ({ id: r.id, status: r.status, added: r.added }))));
+      // Only the scheduled run reports: a person who taps Sync sees the result.
+      if (!user) {
+        const failed = results.filter((r) => r.status !== 'ok').map((r) => (r.status === 'login_required' ? 'a bank needs signing in again, under More, Banks' : r.error || r.status));
+        await reportTrouble({ sql, vapid: env.vapid }, 'Bank sync', failed, tzDate(new Date()));
+      }
       return json({ ok, items: results }, ok ? 200 : 500, cors);
     }
     return json({ ok: false, error: 'unknown action' }, 400, cors);

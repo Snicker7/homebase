@@ -124,7 +124,11 @@ export async function runBackup(sql, deps, day) {
     const gone = await storage(deps, 'DELETE', '/object/' + BUCKET, JSON.stringify({ prefixes: old }));
     if (!gone.ok) throw failed('remove old backups', gone);
   }
-  return { name, day, size: bytes.length };
+  const made = { name, day, size: bytes.length };
+  // For the emailed copy. Not enumerable, so logging the result does not
+  // print the backup.
+  Object.defineProperty(made, 'bytes', { value: bytes, enumerable: false });
+  return made;
 }
 
 /** The hourly check: a backup when the newest is a week old or there is none. Resolves to it, or null. */
@@ -150,4 +154,26 @@ export async function readBackup(deps, name) {
     { headers: { Authorization: 'Bearer ' + deps.serviceKey, apikey: deps.serviceKey } });
   if (!res.ok) throw new Error('read ' + name + ' — storage ' + res.status);
   return JSON.parse(await gunzip(new Uint8Array(await res.arrayBuffer())));
+}
+
+export function base64(bytes) {
+  let bin = '';
+  // In pieces: one call with every byte as an argument overflows the stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** The copy that leaves Supabase: one backup as an attachment, to the address in settings.backupEmailTo. Resolves to it, or ''. */
+export async function mailBackup(sql, mail, made) {
+  const [row] = await sql`select value #>> '{}' as v from settings where key = 'backupEmailTo'`;
+  const to = row && row.v;
+  if (!to) return '';
+  await mail.send({
+    to,
+    subject: 'Homebase backup, ' + made.day,
+    html: '<p>This week\'s Homebase backup is attached. Keep it; nothing else needs doing.</p>' +
+      '<p>To put one back, see scripts/restore-backup.mjs. Bank connections are not in it.</p>',
+    attachments: [{ filename: made.name, content: base64(made.bytes) }],
+  });
+  return to;
 }

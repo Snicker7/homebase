@@ -10,6 +10,9 @@ export const CAL_ACTIONS = [
 
 const MAX_TITLE = 200;
 const MAX_NOTES = 2000;
+// Minutes before the start: none, 15 minutes, 1 hour, 2 hours, 1 day, 1 week.
+export const REMIND_CHOICES = [0, 15, 60, 120, 1440, 10080];
+export const REMIND_DEFAULT = 60;
 const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const ORDINAL = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
 
@@ -78,9 +81,12 @@ export function validateEvent(p) {
   }
   const w = validateWho(p.who);
   if (w.error) return { error: w.error };
+  const remind = p.remind == null || p.remind === '' ? REMIND_DEFAULT : Number(p.remind);
+  if (!REMIND_CHOICES.includes(remind)) return { error: 'that is not one of the reminder times' };
   return {
     id: p.id ? String(p.id).trim() : null,
     who: w.who,
+    remind,
     title, notes, categoryId, day,
     time: hasTime ? String(p.time) : null,
     minutes,
