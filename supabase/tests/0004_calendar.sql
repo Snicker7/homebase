@@ -46,7 +46,10 @@ reset role;
 -- The frontend reads all four tables directly under RLS. A missing grant would
 -- leave the calendar empty with no error anywhere, so read them as the role the
 -- browser actually holds.
+-- Reading takes a member's session since 0012, not just a signed-in one.
+insert into public.people (email, name) values ('reader@x.com', 'Reader') on conflict do nothing;
 set local role authenticated;
+set local request.jwt.claims to '{"email":"reader@x.com","role":"authenticated"}';
 select is((select count(*)::int from public.event_categories), 10, 'authenticated reads event_categories');
 select is((select count(*)::int from public.events), 0, 'authenticated reads events');
 select is((select count(*)::int from public.event_exceptions), 0, 'authenticated reads event_exceptions');
