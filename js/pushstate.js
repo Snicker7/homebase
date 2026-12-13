@@ -29,3 +29,15 @@ export function keyBytes(base64url) {
   const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
+
+/**
+ * Samsung's browser drops every notification for a site once the site is
+ * installed from it as an app; from a tab it shows them. Seen on a Galaxy
+ * with Samsung browser 31, December 2026. Says what to do, or '' elsewhere.
+ */
+export function samsungNote(nav, standalone) {
+  if (!/SamsungBrowser/.test(String((nav && nav.userAgent) || ''))) return '';
+  return standalone
+    ? 'Notifications do not arrive in a Homebase app installed from Samsung browser. Uninstall it, then install Homebase from Chrome (menu, Add to Home screen), or use it in a Samsung browser tab.'
+    : 'Notifications work here in a Samsung browser tab. They stop if you install Homebase from Samsung browser; to have an app icon, install it from Chrome instead.';
+}

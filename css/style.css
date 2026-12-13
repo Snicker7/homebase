@@ -687,9 +687,12 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-cell.today { outline: 2px solid var(--coin); }
 .cal-dom { font-size: 0.8rem; font-family: var(--mono); }
 .cal-bars { display: flex; flex-direction: column; gap: 2px; }
-.cal-bar { height: 4px; border-radius: 2px; background: var(--cat); }
+.cal-bar { height: 4px; border-radius: 2px; background: var(--cat, var(--ink-3)); }
 .cal-bar.waiting { opacity: 0.45; }
 .cal-bar.done { opacity: 0.3; }
+.cal-bar.rock { background: var(--coin); }
+.cal-bar.rock.done { background: var(--bill); opacity: 1; }
+.cal-bar.rock.missed { background: var(--brick); }
 .cal-more { font-size: 0.7rem; color: var(--ink-3); }
 /* ── the calendar's frame: title, week strip, tabs ─────────────────────── */
 /* On a phone the sheet's own padding is the widest thing on the screen that

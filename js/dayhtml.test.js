@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { clockShort, dayTitle, weekStripHtml, laneRows, entryHtml, dayHtml, weekListHtml, recordHtml } from './dayhtml.js';
+import { clockShort, dayTitle, weekStripHtml, laneRows, entryHtml, dayHtml, weekListHtml, recordHtml, monthBarsHtml } from './dayhtml.js';
 
 const SAM = 'sam@x.com';
 const SIERRA = 'sierra@x.com';
@@ -72,8 +72,8 @@ test('entryHtml marks a rock, says its state, and escapes', () => {
   const html = entryHtml(rock('06:00', '<b>Gym</b>', SAM, { state: 'ask' }), names, true);
   assert.match(html, /class="ent rock ask"/);
   assert.match(html, /◆<\/span> &lt;b&gt;Gym/);
-  assert.match(html, /<span class="ent-sub">needs check-in · Sam<\/span>/);
-  assert.doesNotMatch(entryHtml(rock('06:00', 'Gym', SAM), names, false), /ent-sub/, 'a lane already says whose it is');
+  assert.match(html, /<span class="ent-sub">to 7a · needs check-in · Sam<\/span>/);
+  assert.doesNotMatch(entryHtml(rock('06:00', 'Gym', SAM), names, false), /Sam/, 'a lane already says whose it is');
   assert.match(entryHtml(ev('', 'Invoice', null, { href: 'https://office.example/1', sub: 'Acme' }), names, true), /<a class="ent link" href="https:\/\/office\.example\/1" target="_blank"/);
 });
 
@@ -96,7 +96,7 @@ test('weekListHtml folds the routine to a count that opens the day', () => {
     { day: '2026-12-15', entries: [], quiet: 0 },
   ], { names, today: '2026-12-14' });
   assert.match(html, /<section class="wk-day is-today"><a class="wk-head" href="#\/calendar\/day\/2026-12-14">Mon 14 · today<\/a>/);
-  assert.match(html, /Gym<\/span><span class="ent-sub">Sam<\/span>/, 'with no lanes, the row says whose');
+  assert.match(html, /Gym<\/span><span class="ent-sub">to 7a · Sam<\/span>/, 'with no lanes, the row says whose');
   assert.match(html, /<a class="wk-quiet" href="#\/calendar\/day\/2026-12-14">\+ 9 routine<\/a>/);
   assert.match(html, /Tue 15<\/a><span class="wk-quiet">Nothing planned\.<\/span>/);
 });
@@ -130,4 +130,18 @@ test('recordHtml for a paused week, a rock past target, and a minimum equal to t
   assert.strictEqual(recordHtml([count({ count: 7, done: 7 })], names, true).split('class="pip done"').length - 1, 7, 'a seventh workout gets a seventh pip');
   assert.doesNotMatch(recordHtml([count({ person: null, name: 'Date night', count: 1, done: 0, minimum: 1, target: 1 })], names, true), /pip-min/, 'no tick at the end of the row');
   assert.match(recordHtml([], names, true), /No rocks this week/);
+});
+
+test('an entry says when it ends; an all-day one does not', () => {
+  assert.match(entryHtml(ev('15:15', 'Pickup', null, { minutes: 90 }), {}, true), /<span class="ent-sub">to 4:45p<\/span>/);
+  assert.match(entryHtml(ev('23:30', 'Late', null, { minutes: 60 }), {}, true), /to 12:30a/);
+  assert.doesNotMatch(entryHtml(ev('', 'Trash out', null, { minutes: null }), {}, true), /ent-sub/);
+});
+
+test('monthBarsHtml puts rocks first and counts what does not fit', () => {
+  const html = monthBarsHtml([ev('09:00', 'Dentist', null, { color: '#57c785' }), rock('06:00', 'Gym', SAM, { state: 'done' }), ev('10:00', 'A'), ev('11:00', 'B'), ev('12:00', 'C')], 4);
+  assert.ok(html.indexOf('rock done') < html.indexOf('#57c785'), 'the rock leads');
+  assert.strictEqual((html.match(/class="cal-bar/g) || []).length, 4);
+  assert.match(html, /<span class="cal-more">\+1<\/span>/);
+  assert.strictEqual(monthBarsHtml([], 4), '');
 });

@@ -5,7 +5,7 @@
 import { sb, api, getSession } from './api.js';
 import { $, esc, denverToday } from './util.js';
 import { addDays } from '../supabase/functions/_shared/recur.js';
-import { weekStart, rockCounts, canDelete, rulesForWeek, needsCheckIn } from '../supabase/functions/_shared/rocks.js';
+import { weekStart, rockCounts, canDelete, rulesForWeek, needsCheckIn, rocksByDay } from '../supabase/functions/_shared/rocks.js';
 import { weekTitle, sheetHtml, addSheetHtml, proposalsHtml, pausedHtml } from './weekhtml.js';
 import { recordHtml } from './dayhtml.js';
 import { registerSheet, openSheet, sheetClosed } from './sheet.js';
@@ -97,6 +97,24 @@ export const rockEntries = (st, day, now) => st.instances.filter((i) => i.day ==
   attrs: 'data-rock="' + esc(i.id) + '"',
   state: i.status === 'done' ? 'done' : i.status === 'missed' ? 'missed' : needsCheckIn(i, now) ? 'ask' : '',
 }));
+
+/** Rocks for each day from..to, as entries: what the month draws its coin bars from. */
+export async function loadRockDays(from, to) {
+  const [instances, weeks, slots] = await Promise.all([
+    rows(sb.from('rock_instances').select('person,day,time,minutes,title,status').gte('day', from).lte('day', to).neq('status', 'deleted')),
+    rows(sb.from('rock_weeks').select('week').gte('week', weekStart(from)).lte('week', to)),
+    rows(sb.from('rock_slots').select('person,weekday,time,minutes,title')),
+  ]);
+  const days = rocksByDay({ instances, madeWeeks: weeks.map((w) => w.week), slots, from, to, thisWeek: weekStart(denverToday()) });
+  const out = {};
+  for (const day of Object.keys(days)) {
+    out[day] = days[day].map((r) => ({
+      kind: 'rock', time: String(r.time).slice(0, 5), minutes: r.minutes, person: r.person, title: r.title,
+      state: r.status === 'done' ? 'done' : r.status === 'missed' ? 'missed' : '',
+    }));
+  }
+  return out;
+}
 
 /** Which days of the week want attention: a check-in waiting, or a miss. */
 export function dayMarks(st, now) {

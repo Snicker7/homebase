@@ -8,12 +8,15 @@ import { $, esc, denverToday } from './util.js';
 import { expandAll, officeOccurrence, sortOccurrences, addDays, weekday, timeLabel, fetchWindow, PAD_DAYS } from '../supabase/functions/_shared/recur.js';
 import { monthMatrix, monthBounds, monthTitle, shiftMonth, dayLabel, WEEKDAY_INITIALS } from './calgrid.js';
 import { weekStart } from '../supabase/functions/_shared/rocks.js';
-import { renderRocks, loadWeek, loadNames, rockEntries, dayMarks, noticesHtml, denverNow, onRockChange, closeSheet } from './week.js';
+import { renderRocks, loadWeek, loadNames, loadRockDays, rockEntries, dayMarks, noticesHtml, denverNow, onRockChange, closeSheet } from './week.js';
 import { conflictsHtml, weekTitle } from './weekhtml.js';
-import { dayHtml, weekListHtml, weekStripHtml, dayTitle } from './dayhtml.js';
+import { dayHtml, weekListHtml, weekStripHtml, dayTitle, monthBarsHtml } from './dayhtml.js';
 import { registerSheet, openSheet, sheetClosed } from './sheet.js';
 import { renderRules, onRulesChange } from './rules.js';
 
+// Bars a month cell holds before it counts the rest: five still read as
+// separate marks in a phone-width cell.
+const MONTH_BARS = 5;
 let CATS = {};
 // The day the calendar is looking at. Switching tabs keeps it: Week shows
 // the week it is in, Month its month, and a new event starts on it.
@@ -160,26 +163,22 @@ async function renderWeekList(body, anyDay) {
 async function renderMonth(body, ym) {
   const today = denverToday();
   const { from, to } = monthBounds(ym);
-  const { items, office } = await loadWindow(from, to);
+  const [{ items, office }, rocks] = await Promise.all([loadWindow(from, to), loadRockDays(from, to)]);
   officeAge(office);
   $('calTitle').textContent = monthTitle(ym);
   $('calPrev').hidden = false; $('calNext').hidden = false;
   $('calPrev').onclick = () => { location.hash = '#/calendar/month/' + shiftMonth(ym, -1); };
   $('calNext').onclick = () => { location.hash = '#/calendar/month/' + shiftMonth(ym, 1); };
 
+  // Rocks and events, without the daily routine: how full each day is.
   const byDay = {};
-  for (const o of loud(items)) (byDay[o.day] ||= []).push(o);
+  for (const o of loud(items)) (byDay[o.day] ||= []).push(eventEntry(o));
   const cells = monthMatrix(ym).map((week) => week.map((day) => {
-    const list = byDay[day] || [];
-    // Three bars and a count: a fourth bar makes the cell unreadable on a phone
-    // long before it makes the day clearer.
-    const bars = list.slice(0, 3).map((o) =>
-      '<span class="cal-bar' + (o.done ? ' done' : '') + (o.waitsOnClient ? ' waiting' : '') +
-      '" style="--cat:' + esc(color(o.categoryId)) + '" title="' + esc(o.title) + '"></span>').join('');
-    const more = list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + '</span>' : '';
+    const list = (rocks[day] || []).concat(byDay[day] || []);
     return '<a class="cal-cell' + (day.slice(0, 7) === ym ? '' : ' outside') + (day === today ? ' today' : '') +
-      '" href="#/calendar/day/' + day + '"><span class="cal-dom">' + (+day.slice(8, 10)) + '</span>' +
-      '<span class="cal-bars">' + bars + more + '</span></a>';
+      '" href="#/calendar/day/' + day + '" aria-label="' + esc(dayTitle(day) + ', ' + list.length + (list.length === 1 ? ' item' : ' items')) + '">' +
+      '<span class="cal-dom">' + (+day.slice(8, 10)) + '</span>' +
+      '<span class="cal-bars">' + monthBarsHtml(list, MONTH_BARS) + '</span></a>';
   }).join('')).join('');
 
   body.innerHTML =

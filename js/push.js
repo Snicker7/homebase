@@ -3,7 +3,7 @@
 // say lives in pushstate.js; this file is the browser plumbing around it.
 import { api } from './api.js';
 import { $, banner } from './util.js';
-import { pushState, isIos, keyBytes } from './pushstate.js';
+import { pushState, isIos, keyBytes, samsungNote } from './pushstate.js';
 
 const cfg = window.CONFIG || {};
 const canRegister = () => 'serviceWorker' in navigator;
@@ -31,6 +31,8 @@ async function currentSubscription() {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
 async function readState() {
   const sub = await currentSubscription().catch(() => null);
   return pushState({
@@ -38,7 +40,7 @@ async function readState() {
     hasPush: 'PushManager' in window,
     hasNotification: 'Notification' in window,
     ios: isIos(navigator),
-    standalone: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches,
+    standalone: standalone(),
     permission: 'Notification' in window ? Notification.permission : 'default',
     subscribed: !!sub,
   });
@@ -70,6 +72,9 @@ export async function renderNotifications(keepMsg) {
   $('notifyToggle').className = on ? 'ghost' : '';
   $('notifyToggle').dataset.on = on ? '1' : '';
   $('notifyTest').hidden = !on;
+  const note = samsungNote(navigator, standalone());
+  $('notifyNote').textContent = note;
+  $('notifyNote').hidden = !note;
   wire();
 }
 
@@ -108,12 +113,11 @@ async function turnOff() {
 }
 
 // Three notifications, so a silent phone says which part is broken. The first
-// is shown by the page itself and needs no network: if it does not appear, the
-// phone's own settings are hiding Homebase. The second travels through the
-// server and the browser maker's push service, encrypted. The third is the
-// same trip with no message in it: if it arrives and the second does not, the
-// phone cannot decrypt what the server sends; if neither arrives, pushes are
-// not reaching this phone at all.
+// is asked of the browser by the page itself and needs no network. The second
+// travels through the server and the browser maker's push service, encrypted.
+// The third is the same trip with no message in it. The page cannot see which
+// of them the phone displayed: a browser accepts a notification and can still
+// drop it, so the wording says what was sent, never what was shown.
 async function sendTest() {
   let local = false;
   try {
@@ -126,11 +130,15 @@ async function sendTest() {
   const sub = await currentSubscription().catch(() => null);
   const r = await api('pushTest', sub ? { endpoint: sub.endpoint } : {});
   const bare = r.ok ? await api('pushTest', sub ? { endpoint: sub.endpoint, empty: true } : { empty: true }) : null;
-  const first = local ? 'Step 1 was shown by this phone.' : 'This phone refused to show step 1; check its notification settings for this browser.';
-  msg(first + ' ' + (r.ok
-    ? 'Step 2 was accepted by the push service for this ' + (r.label && r.label !== 'Browser' ? r.label : 'browser') + ' and should arrive within a few seconds.' +
-      (bare && bare.ok ? ' Step 3, an empty push, was accepted too.' : ' Step 3 did not send' + (bare && bare.error ? ': ' + bare.error : '.'))
-    : (r.error || 'Step 2 did not send.')), !r.ok || !local);
+  if (!r.ok) {
+    msg((local ? '' : 'This browser refused the first test notification. ') + (r.error || 'The server could not send the test.'), true);
+  } else {
+    const sent = (local ? 1 : 0) + 1 + (bare && bare.ok ? 1 : 0);
+    msg('Sent ' + sent + ' test notifications to this ' + (r.label && r.label !== 'Browser' ? r.label : 'browser') +
+      '; they should appear within a few seconds. If none do, notifications are blocked for this app or browser in the phone\'s settings. ' +
+      'If only step 1 does, the phone is holding back messages from the server.' +
+      (local ? '' : ' This browser refused step 1.'), !local);
+  }
   // A lapsed subscription is removed server-side; show Off rather than a
   // switch that claims otherwise.
   if (!r.ok) await renderNotifications(true);

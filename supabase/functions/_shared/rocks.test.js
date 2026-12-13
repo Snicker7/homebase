@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   weekStart, minuteOf, timeOf, overlaps, sharesPerson, rockCounts, canDelete, needsCheckIn, checkInOpen,
-  slotProblem, isOpenSlot, hasOpenSlot, blocksOf, findConflicts, describeConflicts, applyResolutions, eventTimingChanged,
+  slotProblem, isOpenSlot, hasOpenSlot, blocksOf, findConflicts, describeConflicts, applyResolutions, eventTimingChanged, rocksByDay,
 } from './rocks.js';
 
 const SAM = 'sam@x.com';
@@ -281,4 +281,22 @@ test('a paused week counts without flagging anything', async () => {
   const rocks = [{ id: 'date-night', name: 'Date night', emoji: '', counted: 'shared', minimum: 0, target: 1, sort: 1, paused: true }];
   const [c] = rockCounts(rocks, [], [{ id: 'a', rockId: 'date-night', person: null, week: 'w', status: 'missed' }]);
   assert.deepStrictEqual([c.count, c.paused, c.below, c.needsMakeup], [0, true, false, false]);
+});
+
+test('rocksByDay shows made weeks as they are and coming weeks as the usual week', () => {
+  const out = rocksByDay({
+    instances: [
+      { day: '2026-12-14', time: '06:00', minutes: 60, person: 'sam@x', title: 'Gym', status: 'done' },
+      { day: '2026-12-15', time: '06:00', minutes: 60, person: 'sam@x', title: 'Gym', status: 'deleted' },
+    ],
+    madeWeeks: ['2026-12-14'],
+    slots: [{ weekday: 1, time: '06:00', minutes: 60, person: 'sam@x', title: 'Gym' }, { weekday: 6, time: '19:00', minutes: 120, person: null, title: 'Date night' }],
+    from: '2026-12-01', to: '2026-12-31', thisWeek: '2026-12-07',
+  });
+  assert.deepStrictEqual(out['2026-12-14'], [{ time: '06:00', minutes: 60, person: 'sam@x', title: 'Gym', status: 'done' }], 'a made week is not projected over');
+  assert.strictEqual(out['2026-12-15'], undefined, 'a deleted rock is gone');
+  assert.strictEqual(out['2026-11-30'], undefined, 'a past week never made stays empty, and so does a day before the range');
+  assert.strictEqual(out['2026-12-07'].length, 1, 'this week, not made yet, shows the usual week');
+  assert.strictEqual(out['2026-12-26'][0].title, 'Date night');
+  assert.strictEqual(out['2027-01-02'], undefined, 'nothing past the range');
 });
