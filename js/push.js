@@ -119,10 +119,13 @@ async function sendTest() {
     await reg.showNotification('Homebase', { body: 'Step 1 of 2: this phone can show notifications.', icon: 'icons/icon-192.png', tag: 'hb-test-local' });
     local = true;
   } catch { /* reported below */ }
-  const r = await api('pushTest');
+  // Named by endpoint, so "accepted" means accepted for this browser and not
+  // for some other one the same person switched on.
+  const sub = await currentSubscription().catch(() => null);
+  const r = await api('pushTest', sub ? { endpoint: sub.endpoint } : {});
   const first = local ? 'Step 1 was shown by this phone.' : 'This phone refused to show step 1; check its notification settings for this browser.';
   msg(first + ' ' + (r.ok
-    ? 'Step 2 was accepted by the push service for ' + r.sent + (r.sent === 1 ? ' device' : ' devices') + ' and should arrive within a few seconds.'
+    ? 'Step 2 was accepted by the push service for this ' + (r.label && r.label !== 'Browser' ? r.label : 'browser') + ' and should arrive within a few seconds.'
     : (r.error || 'Step 2 did not send.')), !r.ok || !local);
   // A lapsed subscription is removed server-side; show Off rather than a
   // switch that claims otherwise.
