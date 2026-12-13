@@ -1,11 +1,12 @@
 // Where the money goes. Month: what is left once expected income meets the
 // spend so far, then each spending category against its trailing average with
 // a pace bar. History: twelve months of bars per category with
-// the average as a line. Both read views under RLS; nothing here writes.
+// the average as a line. Months: income, expenses and net for each of the last
+// twelve months. All read views under RLS; nothing here writes.
 import { sb } from './api.js';
 import { $, esc, money, denverToday } from './util.js';
 import { barChart } from './chart.js';
-import { summaryHtml, walletsHtml } from './summary.js';
+import { summaryHtml, walletsHtml, monthsHtml } from './summary.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (ym) => { const m = /^(\d{4})-(\d{2})/.exec(ym || ''); return m ? MONTHS[+m[2] - 1] : ''; };
@@ -13,6 +14,7 @@ const monthLabel = (ym) => { const m = /^(\d{4})-(\d{2})/.exec(ym || ''); return
 export async function renderBudget(view) {
   $('budgetTabMonth').className = view === 'month' ? 'seg-on' : 'ghost';
   $('budgetTabHistory').className = view === 'history' ? 'seg-on' : 'ghost';
+  $('budgetTabMonths').className = view === 'months' ? 'seg-on' : 'ghost';
   const list = $('budgetList');
   const empty = $('budgetEmpty');
   const meta = $('budgetMeta');
@@ -22,6 +24,7 @@ export async function renderBudget(view) {
   empty.hidden = true; meta.hidden = true; summary.hidden = true; wallets.hidden = true;
   try {
     if (view === 'history') await renderHistory(list, empty, meta);
+    else if (view === 'months') await renderMonths(list, empty, meta);
     else await renderMonth(list, empty, meta, summary, wallets);
   } catch (err) {
     list.innerHTML = '';
@@ -31,10 +34,11 @@ export async function renderBudget(view) {
 }
 
 async function renderMonth(list, empty, meta, summary, wallets) {
-  const [pace, month, wallet] = await Promise.all([
+  const [pace, month, wallet, upcoming] = await Promise.all([
     sb.from('category_pace').select('*'),
     sb.from('month_summary').select('*').single(),
     sb.from('wallet_month').select('*').order('name'),
+    sb.from('recurring_upcoming').select('*').order('expected_day'),
   ]);
   if (pace.error) throw new Error(pace.error.message);
   if (month.error) throw new Error(month.error.message);
@@ -44,7 +48,9 @@ async function renderMonth(list, empty, meta, summary, wallets) {
   meta.textContent = 'Day ' + w.day_of_month + ' of ' + w.days_in_month +
     (w.months_in_window ? ' · average over the last ' + w.months_in_window + ' month' + (w.months_in_window === 1 ? '' : 's') : ' · no history yet');
   summary.hidden = false;
-  summary.innerHTML = summaryHtml(w);
+  // Like the wallets below, the merchant list is an extra: without it the
+  // total still shows.
+  summary.innerHTML = summaryHtml(w, upcoming.error ? [] : upcoming.data);
   // The wallets block is an extra, not the screen. Pages can deploy before the
   // migration lands, and a missing view must not blank the whole month.
   const walletHtml = wallet.error ? '' : walletsHtml(wallet.data);
@@ -110,6 +116,18 @@ async function renderHistory(list, empty, meta) {
         barChart({ values, labels: months.map((m) => monthLabel(m).slice(0, 1)), line: Number(c.average) || undefined, format: money });
       list.appendChild(el);
     });
+}
+
+// One row per month, newest first. A month with no money moved has no row in
+// month_totals and none here.
+async function renderMonths(list, empty, meta) {
+  const months = lastTwelveMonths();
+  const rows = await sb.from('month_totals').select('*').gte('month', months[0] + '-01').order('month', { ascending: false });
+  if (rows.error) throw new Error(rows.error.message);
+  list.innerHTML = monthsHtml(rows.data, months[11]);
+  if (!rows.data.length) { empty.hidden = false; empty.textContent = 'No months yet.'; return; }
+  meta.hidden = false;
+  meta.textContent = 'Actual income and expenses · unfiled spending counts, transfers do not';
 }
 
 // "YYYY-MM" for the last twelve calendar months, oldest first. Anchored on
