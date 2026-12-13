@@ -171,7 +171,7 @@ Deno.serve(async (req) => {
         return json({ ok: true }, 200, cors);
       }
       const out = await sendPush({ sql, vapid: env.vapid }, person,
-        { title: 'Homebase', body: 'Notifications are working on this phone.', url: '#/' });
+        { title: 'Homebase', body: 'Step 2 of 2: this one came from the server.', url: '#/notifications' });
       if (out.failures.length) return json({ ok: false, error: out.failures[0], sent: out.sent }, 200, cors);
       if (!out.sent) return json({ ok: false, error: 'no phone has notifications on' + (out.gone ? ' — this one had lapsed, so switch it on again' : '') }, 200, cors);
       return json({ ok: true, sent: out.sent }, 200, cors);

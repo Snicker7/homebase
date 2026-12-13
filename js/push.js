@@ -107,9 +107,23 @@ async function turnOff() {
   await renderNotifications(true);
 }
 
+// Two notifications, so a silent phone says which half is broken. The first is
+// shown by the page itself and needs no network: if it does not appear, the
+// phone's own settings are hiding Homebase. The second travels through the
+// server and the browser maker's push service: if only that one is missing,
+// delivery to this phone is being held back.
 async function sendTest() {
+  let local = false;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    await reg.showNotification('Homebase', { body: 'Step 1 of 2: this phone can show notifications.', icon: 'icons/icon-192.png', tag: 'hb-test-local' });
+    local = true;
+  } catch { /* reported below */ }
   const r = await api('pushTest');
-  msg(r.ok ? 'Sent. It should arrive within a few seconds; lock the phone to see it land.' : (r.error || 'The test did not send.'), !r.ok);
+  const first = local ? 'Step 1 was shown by this phone.' : 'This phone refused to show step 1; check its notification settings for this browser.';
+  msg(first + ' ' + (r.ok
+    ? 'Step 2 was accepted by the push service for ' + r.sent + (r.sent === 1 ? ' device' : ' devices') + ' and should arrive within a few seconds.'
+    : (r.error || 'Step 2 did not send.')), !r.ok || !local);
   // A lapsed subscription is removed server-side; show Off rather than a
   // switch that claims otherwise.
   if (!r.ok) await renderNotifications(true);

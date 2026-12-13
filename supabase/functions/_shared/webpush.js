@@ -107,6 +107,9 @@ export async function buildPushRequest(sub, payload, vapid, now) {
       'Content-Type': 'application/octet-stream',
       // A day: a reminder that arrives after that is noise.
       TTL: '86400',
+      // Without this a push service may hold the message until the phone next
+      // wakes on its own, which on a locked Android can be many minutes.
+      Urgency: 'high',
     },
     body,
   };
