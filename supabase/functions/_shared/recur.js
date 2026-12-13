@@ -33,6 +33,9 @@ function occurrence(s, day) {
     title: s.title,
     notes: s.notes || '',
     categoryId: s.categoryId,
+    // Null is both parents. Not overridable: one occurrence of a series is
+    // for the same people as the rest.
+    who: s.who || null,
     time: s.time ? String(s.time).slice(0, 5) : null,
     minutes: s.minutes == null ? null : Number(s.minutes),
     repeating: !!s.repeat,
@@ -158,6 +161,7 @@ export function officeOccurrence(row) {
     title: row.title || '',
     notes: '',
     categoryId: row.brand || 'office',
+    who: null,
     time: row.time ? String(row.time).slice(0, 5) : null,
     minutes: row.minutes == null ? null : Number(row.minutes),
     repeating: false,

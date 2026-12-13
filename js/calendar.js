@@ -1,14 +1,20 @@
-// The family calendar. Agenda is the default because it is what reads on a
-// phone; month is the overview; tapping a day opens it. All three render the
-// same sorted occurrence list, so a change to the data layer cannot make two
-// views disagree.
+// The family calendar. Week is the default: it is where the rocks are, and
+// the routine around them. Agenda lists what is coming without the routine;
+// month is the overview; tapping a day opens it. Every view renders the same
+// sorted occurrence list, so a change to the data layer cannot make two views
+// disagree.
 import { sb, api } from './api.js';
 import { $, esc, denverToday } from './util.js';
 import { expandAll, officeOccurrence, sortOccurrences, addDays, weekday, timeLabel, fetchWindow, PAD_DAYS } from '../supabase/functions/_shared/recur.js';
 import { monthMatrix, monthBounds, monthTitle, shiftMonth, groupByDay, dayLabel, WEEKDAY_INITIALS } from './calgrid.js';
+import { weekStart } from '../supabase/functions/_shared/rocks.js';
+import { renderWeek, loadWeek, loadNames, dayRowsHtml, denverNow, onRockChange, closeSheet } from './week.js';
+import { conflictsHtml } from './weekhtml.js';
 
 const AGENDA_DAYS = 42;
 let CATS = {};
+// email → first name, for the Who picker and the rocks an event runs into.
+let NAMES = {};
 
 // The list the screen last drew, so a click can find the occurrence behind a
 // row without re-reading.
@@ -35,7 +41,7 @@ async function loadWindow(from, to) {
   // that can move them, so they are read over the window as asked.
   const fetch = fetchWindow(from, to);
   const [series, office] = await Promise.all([
-    sb.from('events').select('id,title,notes,category_id,day,time,minutes,repeat,repeat_until')
+    sb.from('events').select('id,title,notes,category_id,day,time,minutes,repeat,repeat_until,who')
       .lte('day', fetch.to),
     sb.from('office_items').select('*').gte('day', from).lte('day', to),
   ]);
@@ -55,7 +61,7 @@ async function loadWindow(from, to) {
   }
   const mine = rows.map((r) => ({
     id: r.id, title: r.title, notes: r.notes, categoryId: r.category_id,
-    day: r.day, time: r.time, minutes: r.minutes, repeat: r.repeat, repeatUntil: r.repeat_until,
+    day: r.day, time: r.time, minutes: r.minutes, repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null,
   }));
   for (const s of mine) SERIES.set(s.id, s);
   const items = sortOccurrences(expandAll(mine, exceptions, from, to).concat(office.data.map(officeOccurrence)));
@@ -64,18 +70,24 @@ async function loadWindow(from, to) {
 }
 
 const color = (id) => (CATS[id] && CATS[id].color) || '#8d9bb5';
+// A quiet category (the daily routine) belongs to the week and day views; in
+// the agenda and the month grid it would bury everything else.
+const loud = (items) => items.filter((o) => !(CATS[o.categoryId] && CATS[o.categoryId].quiet));
 
 export async function renderCalendar(view, arg) {
   const body = $('calBody');
+  $('calTabWeek').className = view === 'week' ? 'seg-on' : 'ghost';
   $('calTabAgenda').className = view === 'agenda' ? 'seg-on' : 'ghost';
   $('calTabMonth').className = view === 'month' ? 'seg-on' : 'ghost';
+  closeSheet();
   body.innerHTML = '<p class="muted">Loading…</p>';
   try {
-    await loadCategories();
+    [, NAMES] = await Promise.all([loadCategories(), loadNames()]);
     renderCatList();
     if (view === 'month') await renderMonth(body, arg || denverToday().slice(0, 7));
     else if (view === 'day') await renderDay(body, arg || denverToday());
-    else await renderAgenda(body);
+    else if (view === 'agenda') await renderAgenda(body);
+    else await renderWeek(body, arg, { loadWindow, itemRow });
   } catch (err) {
     body.innerHTML = '<p class="cal-error">' + esc(err.message) + '</p>';
   }
@@ -97,7 +109,7 @@ async function renderAgenda(body) {
   officeAge(office);
   $('calTitle').textContent = 'Next six weeks';
   $('calPrev').hidden = true; $('calNext').hidden = true;
-  const groups = groupByDay(items);
+  const groups = groupByDay(loud(items));
   body.innerHTML = groups.length
     ? '<div class="agenda">' + groups.map((g) =>
         '<section class="agenda-day"><h3>' + esc(dayLabel(g.day, today)) + '</h3>' +
@@ -116,7 +128,7 @@ async function renderMonth(body, ym) {
   $('calNext').onclick = () => { location.hash = '#/calendar/month/' + shiftMonth(ym, 1); };
 
   const byDay = {};
-  for (const o of items) (byDay[o.day] ||= []).push(o);
+  for (const o of loud(items)) (byDay[o.day] ||= []).push(o);
   const cells = monthMatrix(ym).map((week) => week.map((day) => {
     const list = byDay[day] || [];
     // Three bars and a count: a fourth bar makes the cell unreadable on a phone
@@ -137,14 +149,16 @@ async function renderMonth(body, ym) {
 
 async function renderDay(body, day) {
   const today = denverToday();
-  const { items, office } = await loadWindow(day, day);
+  const [{ items, office }, st] = await Promise.all([loadWindow(day, day), loadWeek(weekStart(day))]);
   officeAge(office);
   $('calTitle').textContent = dayLabel(day, today);
   $('calPrev').hidden = false; $('calNext').hidden = false;
   $('calPrev').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, -1); };
   $('calNext').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, 1); };
-  body.innerHTML = items.length
-    ? '<div class="agenda"><section class="agenda-day">' + items.map(itemRow).join('') + '</section></div>'
+  // A day shows its rocks too: it is the week view with six days folded away.
+  const inner = dayRowsHtml(day, st, items, itemRow, denverNow());
+  body.innerHTML = inner
+    ? '<div class="agenda"><section class="agenda-day">' + inner + '</section></div>'
     : '<p class="muted">Nothing on this day.</p>';
 }
 
@@ -154,14 +168,17 @@ function itemRow(o) {
     '<span class="cal-when">' + esc(timeLabel(o.time, o.minutes)) + '</span>' +
     '<span class="cal-what">' +
     (o.business ? '<span class="cal-business">' + esc(o.business) + '</span>' : '') +
-    '<span class="cal-title-text">' + esc(o.title) + '</span></span>';
+    '<span class="cal-title-text">' + esc(o.title) + '</span>' +
+    // Two parents can each have an entry at the same hour; say whose this is.
+    (o.who && NAMES[o.who] ? '<span class="cal-who">' + esc(NAMES[o.who]) + '</span>' : '') + '</span>';
   // Office items are edited in the office; family events open the editor.
   return o.readOnly && o.url
     ? '<a class="' + cls + '" style="--cat:' + esc(color(o.categoryId)) + '" href="' + esc(o.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
     : '<div class="' + cls + '" style="--cat:' + esc(color(o.categoryId)) + '" data-event="' + esc(o.eventId) + '" data-day="' + esc(o.seriesDay) + '">' + inner + '</div>';
 }
 
-$('calTabAgenda').addEventListener('click', () => { location.hash = '#/calendar'; });
+$('calTabWeek').addEventListener('click', () => { location.hash = '#/calendar'; });
+$('calTabAgenda').addEventListener('click', () => { location.hash = '#/calendar/agenda'; });
 $('calTabMonth').addEventListener('click', () => { location.hash = '#/calendar/month'; });
 $('calToday').addEventListener('click', () => { location.hash = '#/calendar/day/' + denverToday(); });
 
@@ -177,6 +194,12 @@ function openEditor(occurrence) {
   const series = e ? SERIES.get(e.eventId) || e : null;
   editing = e ? { id: e.eventId, seriesDay: e.seriesDay, title: series.title, scope: 'series' } : null;
   $('calFormError').hidden = true;
+  showConflicts(null);
+  $('calWho').innerHTML = '<option value="">Both</option>' + Object.entries(NAMES)
+    .map(([email, name]) => '<option value="' + esc(email) + '">' + esc(name) + '</option>').join('');
+  $('calWho').value = (series && series.who) || '';
+  // One occurrence is for the same people as the rest of its series.
+  $('calWho').disabled = false;
   $('calId').value = e ? e.eventId : '';
   $('calTitleInput').value = e ? series.title : '';
   $('calNotes').value = e ? series.notes || '' : '';
@@ -271,6 +294,24 @@ function formError(message) {
   $('calFormError').textContent = message;
 }
 
+// A save refused for sitting on a rock comes back with the rocks in question.
+// They are listed under the form with a move or a delete each, and the next
+// Save sends those decisions along with the event.
+function showConflicts(res) {
+  const list = (res && res.conflicts) || [];
+  $('calConflicts').innerHTML = conflictsHtml(list, { names: NAMES, today: denverToday(), blocked: !!(res && res.blocked) });
+  $('calConflicts').hidden = !list.length;
+}
+
+function resolutionsFromForm() {
+  return [...$('calConflicts').querySelectorAll('[data-conflict]')].map((el) => {
+    const picked = el.querySelector('input[type="radio"]:checked');
+    return picked && picked.value === 'delete'
+      ? { id: el.dataset.conflict, delete: true }
+      : { id: el.dataset.conflict, day: el.querySelector('select[name="day"]').value, time: el.querySelector('input[name="time"]').value };
+  });
+}
+
 async function submitEvent(ev) {
   ev.preventDefault();
   const day = $('calDay').value;
@@ -291,15 +332,18 @@ async function submitEvent(ev) {
     minutes: allDay ? null : Number($('calMinutes').value),
     repeat: repeatFromForm(day, prevRule),
     repeatUntil: $('calUntil').value || null,
+    who: $('calWho').value || null,
+    resolutions: resolutionsFromForm(),
   };
   const res = editing && editing.scope === 'occurrence'
     ? await api('occurrenceSave', {
         eventId: editing.id, day: editing.seriesDay,
         override: { title: payload.title, notes: payload.notes, categoryId: payload.categoryId,
                     day: payload.day, time: payload.time, minutes: payload.minutes },
+        resolutions: payload.resolutions,
       })
     : await api('eventSave', payload);
-  if (!res.ok) return formError(res.error);
+  if (!res.ok) { showConflicts(res); return formError(res.error); }
   closeEditor();
   await renderCalendar(currentView(), currentArg());
 }
@@ -319,19 +363,23 @@ async function deleteEvent() {
   await renderCalendar(currentView(), currentArg());
 }
 
-function closeEditor() { $('calEditor').hidden = true; editing = null; }
+function closeEditor() { $('calEditor').hidden = true; editing = null; showConflicts(null); }
 
 // The hash is the source of truth for which view to re-render after a write.
 const currentView = () => {
   const h = location.hash;
-  return h.startsWith('#/calendar/month') ? 'month' : h.startsWith('#/calendar/day/') ? 'day' : 'agenda';
+  return h.startsWith('#/calendar/month') ? 'month' : h.startsWith('#/calendar/day/') ? 'day'
+    : h.startsWith('#/calendar/agenda') ? 'agenda' : 'week';
 };
 const currentArg = () => {
   const h = location.hash;
   if (h.startsWith('#/calendar/month/')) return h.slice(17);
   if (h.startsWith('#/calendar/day/')) return h.slice(15);
+  if (h.startsWith('#/calendar/week/')) return h.slice(16);
   return undefined;
 };
+
+onRockChange(() => renderCalendar(currentView(), currentArg()));
 
 // A repeating event asks which it means; a one-off has only one answer.
 async function askScope(occurrence) {
@@ -368,6 +416,7 @@ $('calBody').addEventListener('click', async (ev) => {
     $('calDay').min = addDays(found.seriesDay, -PAD_DAYS);
     $('calDay').max = addDays(found.seriesDay, PAD_DAYS);
   }
+  $('calWho').disabled = scope === 'occurrence';
   // Editing one occurrence cannot change the rule, so the rule controls go away.
   $('calRepeat').closest('label').hidden = scope === 'occurrence';
   $('calUntilWrap').hidden = scope === 'occurrence' || !$('calRepeat').value;

@@ -33,3 +33,9 @@ export function tzStamp(d) {
   const p = parts(d);
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
+
+// Denver's day and minutes past midnight: what the rocks rules mean by "now".
+export function tzNow(d) {
+  const p = parts(d);
+  return { day: `${p.year}-${p.month}-${p.day}`, minute: parseInt(p.hour, 10) * 60 + parseInt(p.minute, 10) };
+}

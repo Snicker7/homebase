@@ -11,7 +11,7 @@ export async function listSeries(sql, showFrom, showTo) {
   const rows = await sql`
     select id, title, notes, category_id, to_char(day, 'YYYY-MM-DD') as day,
            to_char(time, 'HH24:MI') as time, minutes, repeat,
-           to_char(repeat_until, 'YYYY-MM-DD') as repeat_until
+           to_char(repeat_until, 'YYYY-MM-DD') as repeat_until, who
       from events
      where day <= ${to}
        and (case when repeat is null then day >= ${from}
@@ -20,7 +20,7 @@ export async function listSeries(sql, showFrom, showTo) {
   return rows.map((r) => ({
     id: r.id, title: r.title, notes: r.notes, categoryId: r.category_id,
     day: r.day, time: r.time, minutes: r.minutes,
-    repeat: r.repeat, repeatUntil: r.repeat_until,
+    repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null,
   }));
 }
 
@@ -38,14 +38,14 @@ export async function saveEvent(sql, ev) {
     const [row] = await sql`
       update events set title = ${ev.title}, notes = ${ev.notes}, category_id = ${ev.categoryId},
              day = ${ev.day}, time = ${ev.time}, minutes = ${ev.minutes},
-             repeat = ${repeat}, repeat_until = ${ev.repeatUntil}, updated_at = now()
+             repeat = ${repeat}, repeat_until = ${ev.repeatUntil}, who = ${ev.who || null}, updated_at = now()
        where id = ${ev.id} returning id`;
     return row ? row.id : null;
   }
   const [row] = await sql`
-    insert into events (title, notes, category_id, day, time, minutes, repeat, repeat_until, created_by)
+    insert into events (title, notes, category_id, day, time, minutes, repeat, repeat_until, who, created_by)
     values (${ev.title}, ${ev.notes}, ${ev.categoryId}, ${ev.day}, ${ev.time}, ${ev.minutes},
-            ${repeat}, ${ev.repeatUntil}, ${ev.user})
+            ${repeat}, ${ev.repeatUntil}, ${ev.who || null}, ${ev.user})
     returning id`;
   return row.id;
 }
@@ -82,6 +82,11 @@ export async function saveCategory(sql, c) {
 export async function retireCategory(sql, id) {
   const rows = await sql`update event_categories set active = false where id = ${id} and not system returning id`;
   return rows.length > 0;
+}
+
+// Categories whose entries stay out of the agenda and the morning message.
+export async function listQuietCategoryIds(sql) {
+  return (await sql`select id from event_categories where quiet`).map((r) => r.id);
 }
 
 export async function listOfficeItems(sql, from, to) {

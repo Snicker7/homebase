@@ -1,6 +1,6 @@
 // The morning email: today and the next two days, one message per person.
 // Email has no custom properties, so every color is written inline.
-import { listSeries, listExceptions, listOfficeItems } from './caldb.js';
+import { listSeries, listExceptions, listOfficeItems, listQuietCategoryIds } from './caldb.js';
 import { expandAll, officeOccurrence, sortOccurrences, addDays, weekday, timeLabel } from './recur.js';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -11,12 +11,16 @@ const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) =>
 
 // Read the three days the calendar needs, from both sources.
 export async function gatherDigest(sql, today, deps) {
-  const d = deps || { listSeries, listExceptions, listOfficeItems };
+  const d = deps || { listSeries, listExceptions, listOfficeItems, listQuietCategoryIds };
   const to = addDays(today, 2);
   const series = await d.listSeries(sql, today, to);
   const exceptions = await d.listExceptions(sql, series.map((s) => s.id));
   const office = await d.listOfficeItems(sql, today, to);
-  return sortOccurrences(expandAll(series, exceptions, today, to).concat(office.map(officeOccurrence)));
+  // The daily routine is on the week view; listed here every morning it would
+  // bury the day's actual news.
+  const quiet = new Set(d.listQuietCategoryIds ? await d.listQuietCategoryIds(sql) : []);
+  return sortOccurrences(expandAll(series, exceptions, today, to).concat(office.map(officeOccurrence)))
+    .filter((o) => !quiet.has(o.categoryId));
 }
 
 // Items already done, and office tasks waiting on somebody else, are calendar

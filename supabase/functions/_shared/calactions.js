@@ -1,6 +1,7 @@
 // Input checks for the calendar actions that ride on the api function. Pure, so
 // the shapes are tested without a database.
 import { weekday, daysInMonth, daysBetween, OVERRIDABLE, PAD_DAYS } from './recur.js';
+import { validateWho } from './rockactions.js';
 
 export const CAL_ACTIONS = [
   'eventSave', 'eventDelete', 'occurrenceSkip', 'occurrenceSave',
@@ -75,8 +76,11 @@ export function validateEvent(p) {
     if (!isDay(until)) return { error: 'end date must be a real YYYY-MM-DD date' };
     if (until < day) return { error: 'the end date is before the event starts' };
   }
+  const w = validateWho(p.who);
+  if (w.error) return { error: w.error };
   return {
     id: p.id ? String(p.id).trim() : null,
+    who: w.who,
     title, notes, categoryId, day,
     time: hasTime ? String(p.time) : null,
     minutes,

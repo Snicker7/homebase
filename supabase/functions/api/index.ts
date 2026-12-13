@@ -12,7 +12,9 @@ import { CAL_ACTIONS, validateEvent, validateOccurrence, validateEventCategory, 
 import { importFeed } from '../_shared/officefeed.js';
 import { PUSH_ACTIONS, validateSubscription, validateEndpoint } from '../_shared/pushactions.js';
 import { saveSubscription, deleteSubscription, sendPush } from '../_shared/push.js';
-import { tzDate } from '../_shared/clock.js';
+import { tzDate, tzNow } from '../_shared/clock.js';
+import { ROCK_ACTIONS, validateWeek, validateCheckIn, validateMove, validateAdd, validateInstanceId, validateResolutions } from '../_shared/rockactions.js';
+import { rockAction, saveEventChecked, saveOccurrenceChecked } from '../_shared/rockdb.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
@@ -84,9 +86,12 @@ Deno.serve(async (req) => {
       if (p.action === 'eventSave') {
         const v = validateEvent(p);
         if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
-        const id = await cal.saveEvent(sql, Object.assign({}, v, { user: p.user }));
-        if (!id) return json({ ok: false, error: 'unknown event' }, 404, cors);
-        return json({ ok: true, id }, 200, cors);
+        const r = validateResolutions(p.resolutions);
+        if ('error' in r) return json({ ok: false, error: r.error }, 400, cors);
+        // A save over a rock comes back refused, with the rocks it has to
+        // settle first; that is an answer, not a failure, so it is a 200.
+        const out = await saveEventChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user });
+        return json(out, out.notFound ? 404 : 200, cors);
       }
       if (p.action === 'eventDelete') {
         const v = validateId(p);
@@ -99,8 +104,10 @@ Deno.serve(async (req) => {
         // edit into a silent delete.
         const v = validateOccurrence(Object.assign({}, p, { skipped: p.action === 'occurrenceSkip' }));
         if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
-        const hit = await cal.saveOccurrence(sql, v);
-        return hit ? json({ ok: true }, 200, cors) : json({ ok: false, error: 'unknown event' }, 404, cors);
+        const r = validateResolutions(p.resolutions);
+        if ('error' in r) return json({ ok: false, error: r.error }, 400, cors);
+        const out = await saveOccurrenceChecked(sql, Object.assign({}, v, r), { now: tzNow(new Date()), user: p.user });
+        return json(out, out.notFound ? 404 : 200, cors);
       }
       if (p.action === 'calCategorySave') {
         const v = validateEventCategory(p);
@@ -126,6 +133,22 @@ Deno.serve(async (req) => {
       if (/foreign key/.test(msg)) return json({ ok: false, error: 'unknown category' }, 400, cors);
       if (/duplicate key/.test(msg)) return json({ ok: false, error: 'that category already exists' }, 400, cors);
       return json({ ok: false, error: msg }, 500, cors);
+    }
+  }
+
+  // Rocks: check-ins, moves, deletes, make-ups. Each is one locked
+  // transaction in rockdb, and a refusal under the rules is an answer.
+  if (ROCK_ACTIONS.includes(String(p.action))) {
+    try {
+      const validators: Record<string, (p: Record<string, unknown>) => Record<string, unknown>> = {
+        rockWeek: validateWeek, rockCheckIn: validateCheckIn, rockMove: validateMove,
+        rockDelete: validateInstanceId, rockAdd: validateAdd,
+      };
+      const v = validators[String(p.action)](p);
+      if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
+      return json(await rockAction(sql, String(p.action), v, { now: tzNow(new Date()), user: p.user }), 200, cors);
+    } catch (e) {
+      return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }
   }
 

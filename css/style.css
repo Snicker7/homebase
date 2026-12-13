@@ -697,6 +697,47 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .agenda-day h3 { margin: 18px 0 6px; font-size: 0.8rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.1em; }
 .cal-item { display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 8px 10px; margin-bottom: 4px; border-left: 3px solid var(--cat); border-radius: var(--r-sm); color: var(--ink); text-decoration: none; background: color-mix(in oklab, var(--cat) 14%, var(--paper-raised)); }
 .cal-item.waiting { opacity: 0.55; }
+/* ── rocks ─────────────────────────────────────────────────────────────── */
+/* A rock is the one thing on the calendar in coin: it is what the week is
+   built around, and the only row that opens a sheet with rules in it. */
+.cal-item.rock { --cat: var(--coin); cursor: pointer; }
+.cal-item.rock .cal-title-text { font-weight: 600; }
+/* .cal-what stacks a business label over a title; a rock's mark, name and
+   person are one line. */
+.cal-item.rock .cal-what { display: block; }
+.cal-who { color: var(--ink-3); font-size: 0.85rem; }
+.cal-item.rock.missed { --cat: var(--brick); }
+.cal-item.rock.missed .cal-title-text { text-decoration: line-through; }
+.cal-item.rock.done { --cat: var(--bill); }
+.cal-item.rock.done .cal-title-text { text-decoration: none; }
+.rock-mark { color: var(--coin); font-size: 0.8em; }
+.rock-status { margin-left: auto; font-size: 0.78rem; color: var(--ink-3); white-space: nowrap; }
+.cal-item.rock.waiting-on .rock-status { color: var(--coin); }
+.cal-item.rock.done .rock-status { color: var(--bill); }
+.cal-item.rock.missed .rock-status { color: var(--brick); }
+.agenda-day.is-today h3 { color: var(--coin); }
+.week-empty { margin: 0 0 4px; font-size: 0.85rem; }
+.rock-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.rock-count { display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-md); }
+.rock-count-name { font-size: 0.82rem; color: var(--ink-2); }
+.rock-count b { font-size: 1.3rem; font-weight: 600; color: var(--coin); }
+.rock-count .muted { font-size: 0.75rem; }
+.rock-count.below { border-color: var(--brick); background: var(--brick-wash); }
+.rock-count.below b { color: var(--brick); }
+.rock-makeup { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 8px; border: 1px dashed var(--brick); border-radius: var(--r-md); color: var(--brick); font-size: 0.9rem; }
+.rock-sheet h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.rock-sheet .muted { margin: 0 0 10px; }
+.rock-move { align-items: center; }
+.rock-move select, .rock-move input[type="time"] { width: auto; flex: 1 1 110px; }
+.rock-move .field-label { flex: 1 1 100%; }
+.rock-min { margin: 8px 0; color: var(--ink-2); font-size: 0.9rem; }
+.rock-conflicts { margin: 4px 0 12px; }
+.rock-conflict { padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--coin-ring); border-radius: var(--r-md); background: var(--coin-wash); }
+.rock-conflict-head { font-weight: 600; margin-bottom: 6px; }
+.rock-conflict-head .muted { font-weight: 400; }
+.cal-editor .rock-choice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.cal-editor .rock-choice input[type="radio"] { width: auto; }
+.cal-editor .rock-choice select, .cal-editor .rock-choice input[type="time"] { width: auto; flex: 1 1 110px; }
 .cal-item.done .cal-title-text { text-decoration: line-through; }
 .cal-when { flex: 0 0 auto; color: var(--ink-3); font-size: 0.85rem; min-width: 7.5em; font-family: var(--mono); }
 .cal-what { display: flex; flex-direction: column; }

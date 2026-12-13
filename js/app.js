@@ -101,7 +101,7 @@ function paintStripFromCache() {
   $('tally').textContent = 'Open Home to load your wallet.';
 }
 
-// #/inbox, #/accounts, #/budget(/history|/months) and #/calendar(/month|/day) are screens; anything else is the dashboard.
+// #/inbox, #/accounts, #/budget(/history|/months) and #/calendar(/week|/agenda|/month|/day) are screens; anything else is the dashboard.
 async function route() {
   if (!SIGNED_IN) { setView('login'); return; }
   const h = location.hash;
@@ -111,7 +111,9 @@ async function route() {
   if (h === '#/budget') { setView('budget'); await renderBudget('month'); return; }
   if (h === '#/budget/history') { setView('budget'); await renderBudget('history'); return; }
   if (h === '#/budget/months') { setView('budget'); await renderBudget('months'); return; }
-  if (h === '#/calendar') { setView('calendar'); await renderCalendar('agenda'); return; }
+  if (h === '#/calendar') { setView('calendar'); await renderCalendar('week'); return; }
+  if (h.startsWith('#/calendar/week/')) { setView('calendar'); await renderCalendar('week', h.slice(16)); return; }
+  if (h === '#/calendar/agenda') { setView('calendar'); await renderCalendar('agenda'); return; }
   if (h.startsWith('#/calendar/month')) { setView('calendar'); await renderCalendar('month', h.slice(17)); return; }
   if (h.startsWith('#/calendar/day/')) { setView('calendar'); await renderCalendar('day', h.slice(15)); return; }
   await showDashboard();

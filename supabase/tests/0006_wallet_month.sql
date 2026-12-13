@@ -13,6 +13,10 @@ delete from public.plaid_items;
 delete from public.events;
 delete from public.ledger;
 delete from public.habit_state;
+-- Rock slots and instances name people, and instances refuse a row-by-row
+-- delete, so they are truncated before the people they point at can go.
+truncate public.rock_instances, public.rock_weeks, public.rock_slots;
+delete from public.push_subscriptions;
 delete from public.people;
 
 -- Fixture: three people. Ann has one row of every ledger type plus a wallet

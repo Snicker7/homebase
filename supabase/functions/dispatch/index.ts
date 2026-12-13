@@ -8,6 +8,7 @@ import { importFeed } from '../_shared/officefeed.js';
 import { tzDate, tzHourStr } from '../_shared/clock.js';
 import { gatherDigest, digestDays, renderDigest } from '../_shared/caldigest.js';
 import { sendPush, digestPush, vapidReady } from '../_shared/push.js';
+import { ensureWeeks } from '../_shared/rockdb.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
@@ -51,6 +52,14 @@ Deno.serve(async (req) => {
       result.failures.push('office import — ' + ((e as Error)?.message || e));
       result.ok = false;
     }
+  }
+  // This week's and next week's rocks, copied from the usual week the first
+  // time each comes into view. Independent of everything above.
+  try {
+    await ensureWeeks(sql, tzDate(new Date()));
+  } catch (e) {
+    result.failures.push('rock weeks — ' + ((e as Error)?.message || e));
+    result.ok = false;
   }
   // The calendar digest reads tables the habits snapshot does not carry, so it
   // runs here rather than inside the service. The hour gate lives inside this

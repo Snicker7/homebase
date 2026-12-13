@@ -316,6 +316,7 @@
       <section id="calendarView" class="card" hidden>
         <div class="row cal-head">
           <div class="seg">
+            <button id="calTabWeek" type="button" class="ghost">Week</button>
             <button id="calTabAgenda" type="button" class="ghost">Agenda</button>
             <button id="calTabMonth" type="button" class="ghost">Month</button>
           </div>
@@ -329,6 +330,8 @@
         </div>
         <p id="calOfficeAge" class="muted cal-age" hidden></p>
         <div id="calBody"></div>
+        <!-- What tapping a rock opens: check in, move, delete, or add a make-up. -->
+        <div id="rockSheet" class="cal-editor rock-sheet" hidden></div>
         <button id="calAdd" type="button" class="primary cal-add">＋ New event</button>
         <div id="calEditor" class="cal-editor" hidden>
           <form id="calForm">
@@ -336,6 +339,7 @@
             <p id="calScope" class="muted cal-scope" hidden></p>
             <label>Title <input id="calTitleInput" type="text" maxlength="200" required /></label>
             <label>Category <select id="calCategory"></select></label>
+            <label>Who <select id="calWho"></select></label>
             <label>Date <input id="calDay" type="date" required /></label>
             <label class="cal-allday"><input id="calAllDay" type="checkbox" checked /> All day</label>
             <div id="calTimed" class="row" hidden>
@@ -364,6 +368,7 @@
             <label id="calUntilWrap" hidden>Until (optional) <input id="calUntil" type="date" /></label>
             <label>Notes <textarea id="calNotes" maxlength="2000" rows="2"></textarea></label>
             <p id="calFormError" class="cal-error" hidden></p>
+            <div id="calConflicts" hidden></div>
             <div class="row">
               <button type="submit" class="primary">Save</button>
               <button type="button" id="calDelete" class="ghost" hidden>Delete</button>
