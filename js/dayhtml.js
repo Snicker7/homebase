@@ -172,14 +172,16 @@ export function recordHtml(counts, names, canAdd) {
 }
 
 /**
- * A month cell's marks: one bar per entry, rocks first and in coin, events in
- * their category colour, then a count of what did not fit. Enough to see how
- * full a day is; the day itself is one tap away.
+ * A month cell's marks: one bar per entry, then a count of what did not fit.
+ * What is particular to the day leads (an appointment, a birthday), then
+ * rocks in coin, then the routine, so a day that differs from its
+ * neighbours looks different. The day itself is one tap away.
  */
 export function monthBarsHtml(entries, max) {
-  const sorted = entries.slice().sort((a, b) => (a.kind === 'rock' ? 0 : 1) - (b.kind === 'rock' ? 0 : 1));
+  const rank = (e) => (e.kind === 'rock' ? 1 : e.quiet ? 2 : 0);
+  const sorted = entries.slice().sort((a, b) => rank(a) - rank(b));
   const bars = sorted.slice(0, max).map((e) =>
-    '<span class="cal-bar' + (e.kind === 'rock' ? ' rock' : '') + (e.state ? ' ' + e.state : '') + '"' +
+    '<span class="cal-bar' + (e.kind === 'rock' ? ' rock' : '') + (e.quiet ? ' quiet' : '') + (e.state ? ' ' + e.state : '') + '"' +
     (e.color ? ' style="--cat:' + esc(e.color) + '"' : '') + ' title="' + esc(e.title) + '"></span>').join('');
   return bars + (sorted.length > max ? '<span class="cal-more">+' + (sorted.length - max) + '</span>' : '');
 }

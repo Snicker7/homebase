@@ -78,10 +78,9 @@ async function loadWindow(from, to) {
 }
 
 const color = (id) => (CATS[id] && CATS[id].color) || '#8d9bb5';
-// A quiet category (the daily routine) belongs to the day; in the week list
-// and the month grid it would bury everything else.
+// A quiet category is the daily routine. Every view shows it; the month
+// draws it last, so what is particular to a day gets the bars first.
 const quiet = (o) => !!(CATS[o.categoryId] && CATS[o.categoryId].quiet);
-const loud = (items) => items.filter((o) => !quiet(o));
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const VIEWS = ['day', 'week', 'month', 'rocks', 'rules'];
 
@@ -134,6 +133,7 @@ function eventEntry(o) {
     kind: 'event', time: o.time ? String(o.time).slice(0, 5) : '', minutes: o.minutes, person: o.who || null,
     title: o.title, sub: o.business || '', color: color(o.categoryId),
     state: o.done ? 'done' : o.waitsOnClient ? 'waiting' : '',
+    quiet: quiet(o),
     // Office items are edited in the office; family events open the editor.
     href: o.readOnly && o.url ? o.url : '',
     attrs: 'data-event="' + esc(o.eventId) + '" data-day="' + esc(o.seriesDay) + '"',
@@ -154,8 +154,7 @@ async function renderWeekList(body, anyDay) {
   const days = [];
   for (let n = 0; n < 7; n++) {
     const day = addDays(week, n);
-    const mine = items.filter((o) => o.day === day);
-    days.push({ day, entries: rockEntries(st, day, now).concat(loud(mine).map(eventEntry)), quiet: mine.filter(quiet).length });
+    days.push({ day, entries: rockEntries(st, day, now).concat(items.filter((o) => o.day === day).map(eventEntry)), quiet: 0 });
   }
   body.innerHTML = noticesHtml(st, false) + weekListHtml(days, { names: NAMES, today });
 }
@@ -170,9 +169,9 @@ async function renderMonth(body, ym) {
   $('calPrev').onclick = () => { location.hash = '#/calendar/month/' + shiftMonth(ym, -1); };
   $('calNext').onclick = () => { location.hash = '#/calendar/month/' + shiftMonth(ym, 1); };
 
-  // Rocks and events, without the daily routine: how full each day is.
+  // Everything on each day: how full it is.
   const byDay = {};
-  for (const o of loud(items)) (byDay[o.day] ||= []).push(eventEntry(o));
+  for (const o of items) (byDay[o.day] ||= []).push(eventEntry(o));
   const cells = monthMatrix(ym).map((week) => week.map((day) => {
     const list = (rocks[day] || []).concat(byDay[day] || []);
     return '<a class="cal-cell' + (day.slice(0, 7) === ym ? '' : ' outside') + (day === today ? ' today' : '') +
@@ -556,6 +555,15 @@ $('calAllDay').addEventListener('change', syncFormBits);
 $('calRepeat').addEventListener('change', syncFormBits);
 $('calDay').addEventListener('change', syncFormBits);
 $('calWeekdays').addEventListener('change', () => { weekdaysPicked = true; });
+
+// Months and years ahead are a lot of taps on the arrows; a date goes straight there.
+$('calGoto').addEventListener('change', () => {
+  const day = $('calGoto').value;
+  if (!isDay(day)) return;
+  $('calMenu').open = false;
+  $('calGoto').value = '';
+  location.hash = '#/calendar/day/' + day;
+});
 
 $('calCatsOpen').addEventListener('click', () => {
   $('calMenu').open = false;

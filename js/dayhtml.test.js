@@ -138,9 +138,13 @@ test('an entry says when it ends; an all-day one does not', () => {
   assert.doesNotMatch(entryHtml(ev('', 'Trash out', null, { minutes: null }), {}, true), /ent-sub/);
 });
 
-test('monthBarsHtml puts rocks first and counts what does not fit', () => {
-  const html = monthBarsHtml([ev('09:00', 'Dentist', null, { color: '#57c785' }), rock('06:00', 'Gym', SAM, { state: 'done' }), ev('10:00', 'A'), ev('11:00', 'B'), ev('12:00', 'C')], 4);
-  assert.ok(html.indexOf('rock done') < html.indexOf('#57c785'), 'the rock leads');
+test('monthBarsHtml leads with what is particular to the day and counts what does not fit', () => {
+  const html = monthBarsHtml([
+    ev('07:30', 'School run', null, { quiet: true, color: '#8a93a8' }), rock('06:00', 'Gym', SAM, { state: 'done' }),
+    ev('09:00', 'Dentist', null, { color: '#57c785' }), ev('10:00', 'A', null, { quiet: true }), ev('11:00', 'B', null, { quiet: true }),
+  ], 4);
+  assert.ok(html.indexOf('#57c785') < html.indexOf('rock done'), 'the appointment leads');
+  assert.ok(html.indexOf('rock done') < html.indexOf('cal-bar quiet'), 'the routine comes last');
   assert.strictEqual((html.match(/class="cal-bar/g) || []).length, 4);
   assert.match(html, /<span class="cal-more">\+1<\/span>/);
   assert.strictEqual(monthBarsHtml([], 4), '');
