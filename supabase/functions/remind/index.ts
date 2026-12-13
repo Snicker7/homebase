@@ -9,6 +9,7 @@ import { gatherTimed } from '../_shared/remind.js';
 import { gatherEventReminders } from '../_shared/eventremind.js';
 import { sendAlerts, vapidReady } from '../_shared/push.js';
 import { reportTrouble } from '../_shared/trouble.js';
+import { withCheckIns } from '../_shared/checkinlinks.js';
 
 const env = readEnv();
 const sql = postgres(env.dbUrl, { max: 2, prepare: false });
@@ -24,7 +25,9 @@ Deno.serve(async (req) => {
     // would lose it for good.
     if (!vapidReady(env.vapid)) return json({ ...result, skipped: 'push keys are not set' }, 200, cors);
     const now = tzNow(new Date());
-    const alerts = (await gatherTimed(sql, now)).concat(await gatherEventReminders(sql, now));
+    const timed = await withCheckIns(await gatherTimed(sql, now),
+      { secret: env.checkupSecret, url: env.supabaseUrl.replace(/\/$/, '') + '/functions/v1/checkup', nowMs: Date.now() });
+    const alerts = timed.concat(await gatherEventReminders(sql, now));
     result.due = alerts.length;
     const out = await sendAlerts({ sql, vapid: env.vapid }, alerts);
     result.sent = out.sent;

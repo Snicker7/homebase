@@ -14,7 +14,11 @@ self.addEventListener('push', (event) => {
     body: String(data.body || (event.data ? '' : 'Step 3 of 3: an empty push reached this phone.')),
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    data: { url: String(data.url || '') },
+    // Buttons, where the phone shows them (Android does, iPhone does not);
+    // a tap on the notification itself still opens the app either way.
+    actions: Array.isArray(data.actions) ? data.actions.slice(0, 2).map((a) => ({ action: String(a.action), title: String(a.title) })) : [],
+    tag: data.tag ? String(data.tag) : undefined,
+    data: { url: String(data.url || ''), checkin: data.checkin || null },
   }));
 });
 
@@ -29,6 +33,17 @@ self.addEventListener('notificationclick', (event) => {
     if (url.href.startsWith(scope)) target = url.href;
   } catch { /* keep the dashboard */ }
   event.waitUntil((async () => {
+    // Done or Missed: answer from here, with the token the push carried. If
+    // the answer does not take, fall through and open the day instead, so a
+    // failed tap never looks like a recorded one.
+    const checkin = (event.notification.data || {}).checkin;
+    const token = checkin && event.action && checkin[event.action];
+    if (token && /^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/checkup$/.test(String(checkin.url))) {
+      try {
+        const res = await fetch(checkin.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token }) });
+        if (res.ok && (await res.json()).ok) return;
+      } catch { /* open the app below */ }
+    }
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const open = windows.find((c) => c.url.startsWith(scope));
     if (!open) { await self.clients.openWindow(target); return; }

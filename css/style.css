@@ -712,6 +712,13 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-menu > summary::-webkit-details-marker { display: none; }
 .cal-menu-sheet { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 6px; background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r-md); }
 .cal-menu-sheet .link-btn { display: block; width: 100%; padding: 10px 12px; text-align: left; text-decoration: none; color: var(--ink); border-radius: var(--r-sm); }
+.slot-day { margin: 14px 0 2px; font-size: 0.8rem; font-weight: 600; color: var(--ink-3); }
+.slot-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--rule-soft); }
+.slot-row .num { flex: 0 0 112px; font-size: 0.82rem; color: var(--ink-2); }
+.slot-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.slot-what .muted { font-size: 0.8rem; }
+.slot-form { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+.slot-form h4 { margin: 0; }
 #upSearch { width: 100%; margin-bottom: 8px; }
 .up-month { margin: 16px 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--ink-3); }
 .up-row { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule-soft); color: var(--ink); text-decoration: none; }

@@ -61,7 +61,13 @@ export const ruleOf = (rocks, inst) =>
 /** An instance counts toward its week while it is planned or happened. */
 export const counted = (inst) => inst.status === 'scheduled' || inst.status === 'done';
 
-const sameCount = (a, b) => a.rockId === b.rockId && a.week === b.week && (a.person || null) === (b.person || null);
+/**
+ * Whether two instances count together. A shared rock has one count for the
+ * household, whoever each instance is for (one parent can cover it); an
+ * `each` rock has a count per person.
+ */
+export const sameCount = (rock, a, b) => a.rockId === b.rockId && a.week === b.week &&
+  ((rock && rock.counted === 'shared') || (a.person || null) === (b.person || null));
 
 /**
  * One line per rock, or per person for an `each` rock: its count against the
@@ -77,11 +83,11 @@ export function rockCounts(rocks, slots, instances) {
       ? [...new Set(slots.filter((s) => s.rockId === rock.id).map((s) => s.person).concat(mine.map((i) => i.person)).filter(Boolean))].sort()
       : [null];
     for (const person of people) {
-      const rows = mine.filter((i) => (i.person || null) === person);
+      const rows = rock.counted === 'each' ? mine.filter((i) => (i.person || null) === person) : mine;
       const count = rows.filter(counted).length;
       const missed = rows.filter((i) => i.status === 'missed').length;
       out.push({
-        rockId: rock.id, name: rock.name, emoji: rock.emoji, person,
+        rockId: rock.id, name: rock.name, emoji: rock.emoji, person, counted: rock.counted,
         count, missed, minimum: rock.minimum, target: rock.target,
         paused: !!rock.paused,
         below: count < rock.minimum,
@@ -94,7 +100,7 @@ export function rockCounts(rocks, slots, instances) {
 
 /** Rule 6, as the trigger computes it. */
 export function canDelete(rock, instances, inst) {
-  const others = instances.filter((i) => i.id !== inst.id && sameCount(i, inst) && counted(i)).length;
+  const others = instances.filter((i) => i.id !== inst.id && sameCount(rock, i, inst) && counted(i)).length;
   return others >= rock.minimum;
 }
 

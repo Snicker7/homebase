@@ -16,7 +16,7 @@ import { RULE_ACTIONS, validateRulePropose, validateDecide, validateProposalId, 
 import { ruleAction } from '../_shared/ruledb.js';
 import { tzDate, tzNow } from '../_shared/clock.js';
 import { listBackups, runBackup, backupLink } from '../_shared/backup.js';
-import { ROCK_ACTIONS, validateWeek, validateCheckIn, validateMove, validateAdd, validateInstanceId, validateResolutions } from '../_shared/rockactions.js';
+import { ROCK_ACTIONS, validateWeek, validateCheckIn, validateMove, validateAdd, validateInstanceId, validateResolutions, validateCover, validateSlot, validateSlotId } from '../_shared/rockactions.js';
 import { rockAction, saveEventChecked, saveOccurrenceChecked } from '../_shared/rockdb.js';
 
 const env = readEnv();
@@ -166,7 +166,8 @@ Deno.serve(async (req) => {
     try {
       const validators: Record<string, (p: Record<string, unknown>) => Record<string, unknown>> = {
         rockWeek: validateWeek, rockCheckIn: validateCheckIn, rockMove: validateMove,
-        rockDelete: validateInstanceId, rockAdd: validateAdd,
+        rockDelete: validateInstanceId, rockAdd: validateAdd, rockCover: validateCover,
+        slotSave: validateSlot, slotDelete: validateSlotId,
       };
       const v = validators[String(p.action)](p);
       if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);

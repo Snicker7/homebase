@@ -68,6 +68,14 @@ export function sheetHtml(inst, ctx) {
         dayChips(inst.week, now.day, inst.day) +
         '<div class="row">' + timeInput('time', inst.time) + '<button type="submit" class="ghost">Move</button></div></form>';
     }
+    // A shared rock can be one parent's for a day: it leaves the other's lane
+    // and still counts for the household.
+    if (rock.counted === 'shared') {
+      const who = [['', 'Both']].concat(Object.entries(names));
+      body += '<span class="field-label">Who has it</span><div class="row seg">' + who.map(([email, name]) =>
+        '<button type="button" class="' + ((inst.person || '') === email ? 'seg-on' : 'ghost') + '" data-cover="' + esc(email) + '"' +
+        ' aria-pressed="' + ((inst.person || '') === email) + '">' + esc(name) + '</button>').join('') + '</div>';
+    }
     body += ctx.canDelete
       ? '<button type="button" class="link-btn sheet-delete" data-delete>Delete this one</button>'
       : '<p class="rock-min">' + esc(rock.name) + ' is at its minimum of ' + rock.minimum + ' this week. Move it instead.</p>';
@@ -202,4 +210,38 @@ export function rulesHtml(rocks, changes, pauses, ctx) {
     '<p class="muted">A paused week has no minimums and no reminders. Its rocks stay on the calendar.</p>' +
     (pauseRows || '<p class="muted">None.</p>') + pauseForm +
     '<p class="cal-error" data-rules-error hidden></p>';
+}
+
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/**
+ * The usual week on the Rules screen: what every new week is copied from,
+ * a day at a time, and the form that adds to it or changes a line.
+ * slots: rock_slots rows; editing: the slot in the form, or null for a new one.
+ */
+export function usualWeekHtml(slots, rocks, names, editing) {
+  const rockOf = (id) => rocks.find((r) => r.id === id) || { name: id, emoji: '' };
+  const days = DAY_NAMES.map((name, n) => {
+    const rows = slots.filter((s) => s.weekday === n + 1).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)).map((s) =>
+      '<div class="slot-row"><span class="num">' + esc(timeLabel(String(s.time).slice(0, 5), s.minutes)) + '</span>' +
+      '<span class="slot-what">' + esc(s.title) + '<span class="muted">' + esc(rockOf(s.rock_id).name) + (s.person ? ' · ' + esc(names[s.person] || s.person) : '') + '</span></span>' +
+      '<button type="button" class="ghost" data-slot-edit="' + s.id + '">Edit</button></div>').join('');
+    return rows ? '<h4 class="slot-day">' + name + '</h4>' + rows : '';
+  }).join('');
+  const e = editing || {};
+  const opt = (value, label, picked) => '<option value="' + esc(value) + '"' + (String(value) === String(picked == null ? '' : picked) ? ' selected' : '') + '>' + esc(label) + '</option>';
+  const form =
+    '<form class="slot-form" data-slot-form="' + (e.id || '') + '">' +
+    '<h4>' + (e.id ? 'Change ' + esc(e.title) : 'Add to the usual week') + '</h4>' +
+    '<label>Rock <select name="rockId"' + (e.id ? ' disabled' : '') + '>' + rocks.map((r) => opt(r.id, (r.emoji ? r.emoji + ' ' : '') + r.name, e.rock_id)).join('') + '</select></label>' +
+    '<label>Called <input type="text" name="title" maxlength="200" value="' + esc(e.title || '') + '" placeholder="Game night" required /></label>' +
+    '<label>Who <select name="person">' + opt('', 'Both', e.person) + Object.entries(names).map(([email, name]) => opt(email, name, e.person)).join('') + '</select></label>' +
+    '<label>Day <select name="weekday">' + DAY_NAMES.map((d, n) => opt(n + 1, d, e.weekday || 1)).join('') + '</select></label>' +
+    '<div class="row"><label>Starts ' + timeInput('time', e.time ? String(e.time).slice(0, 5) : '18:00') + '</label>' +
+    '<label>Minutes <input type="number" name="minutes" min="5" max="1440" step="5" value="' + (e.minutes || 60) + '" required /></label></div>' +
+    '<div class="row"><button type="submit">' + (e.id ? 'Save' : 'Add') + '</button>' +
+    (e.id ? '<button type="button" class="ghost" data-slot-cancel>Cancel</button><button type="button" class="danger" data-slot-delete="' + e.id + '">Remove</button>' : '') + '</div></form>';
+  return '<h3 class="rules-h">The usual week</h3>' +
+    '<p class="muted">Every new week starts as a copy of this. A change here also reaches the weeks already on the calendar, from tomorrow on, and tells the other parent.</p>' +
+    (days || '<p class="muted">Nothing yet.</p>') + form;
 }
