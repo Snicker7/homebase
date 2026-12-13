@@ -170,11 +170,23 @@ Deno.serve(async (req) => {
         // Off is off whether or not a row was there to remove.
         return json({ ok: true }, 200, cors);
       }
+      // The test is for the phone that asked. Sending to every browser the
+      // person has on would report "sent" when it reached some other one.
+      let only: string | undefined;
+      let label = '';
+      if (p.endpoint) {
+        const v = validateEndpoint(p);
+        if ('error' in v) return json({ ok: false, error: v.error }, 400, cors);
+        const [row] = await sql`select label from push_subscriptions where endpoint = ${v.endpoint} and person = ${person}`;
+        if (!row) return json({ ok: false, error: 'The server has no record of this browser. Turn notifications off and on again.' }, 200, cors);
+        only = v.endpoint;
+        label = row.label || '';
+      }
       const out = await sendPush({ sql, vapid: env.vapid }, person,
-        { title: 'Homebase', body: 'Step 2 of 2: this one came from the server.', url: '#/notifications' });
+        { title: 'Homebase', body: 'Step 2 of 2: this one came from the server.', url: '#/notifications' }, only);
       if (out.failures.length) return json({ ok: false, error: out.failures[0], sent: out.sent }, 200, cors);
       if (!out.sent) return json({ ok: false, error: 'no phone has notifications on' + (out.gone ? ' — this one had lapsed, so switch it on again' : '') }, 200, cors);
-      return json({ ok: true, sent: out.sent }, 200, cors);
+      return json({ ok: true, sent: out.sent, label }, 200, cors);
     } catch (e) {
       return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }
