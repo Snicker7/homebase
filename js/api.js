@@ -47,8 +47,27 @@ async function post(name, body, token) {
 
 export async function getSession() {
   if (!supabase) return null;
-  const { data } = await supabase.auth.getSession();
-  return data.session || null;
+  const { data, error } = await supabase.auth.getSession();
+  if (data.session) return data.session;
+  // With no signal an expired session cannot be renewed, and without this
+  // the app would show the login form to someone who is signed in. The kept
+  // session opens the screens; nothing it asks of the server will be honoured
+  // until it renews, so this lets nobody in who was not already.
+  if (error && (!navigator.onLine || error.name === 'AuthRetryableFetchError')) return storedSession();
+  return null;
+}
+
+function storedSession() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (/^sb-.*-auth-token$/.test(key)) {
+        const s = JSON.parse(localStorage.getItem(key));
+        if (s && s.user && s.user.email) return s;
+      }
+    }
+  } catch { /* no storage, no session */ }
+  return null;
 }
 
 export async function api(action, extra) {
@@ -85,5 +104,10 @@ export async function verifyLoginCode(email, code) {
   if (error) throw new Error('That code didn\'t work. Check it, or send a new one.');
 }
 
-export const signOut = () => (supabase ? supabase.auth.signOut() : Promise.resolve());
+export async function signOut() {
+  // What the worker kept for reading without a signal is this person's data.
+  try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'forget' }); } catch { /* no worker */ }
+  try { if (window.caches) await caches.delete('hb-data-v1'); } catch { /* nothing kept */ }
+  if (supabase) await supabase.auth.signOut();
+}
 export const onAuthChange = (cb) => supabase && supabase.auth.onAuthStateChange((_evt, session) => cb(session));

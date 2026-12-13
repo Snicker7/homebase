@@ -85,7 +85,8 @@ async function readWeek(week) {
 export async function loadWeek(week) {
   let st = await readWeek(week);
   if (!st.generated && week >= weekStart(denverToday()) && st.slots.length) {
-    const r = await api('rockWeek', { week });
+    // Without a signal the week cannot be made; it shows as it was last read.
+    const r = await api('rockWeek', { week }).catch(() => ({ ok: false }));
     if (r.ok && r.made) st = await readWeek(week);
   }
   return st;

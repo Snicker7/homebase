@@ -1,6 +1,53 @@
-// Homebase's service worker. It exists for notifications and nothing else: no
-// fetch handler and no cache, because the site has no build step and a cached
-// script would outlive the deploy that replaced it.
+// Homebase's service worker: notifications, and reading without a signal.
+//
+// The site has no build step, so a script served from a cache would outlive
+// the deploy that replaced it. Nothing here is ever served from the cache
+// while the network answers: every request goes to the network first, a good
+// answer is kept, and the kept copy is used only when the network fails.
+// With a connection this worker changes nothing; without one the pages and
+// what they last read still open.
+
+const SHELL = 'hb-shell-v1';
+// What the pages read from the database. Kept apart so signing out can drop
+// it: it is the household's data, and the next person at this browser must
+// not find it.
+const DATA = 'hb-data-v1';
+
+const isRead = (url) => /\.supabase\.co$/.test(url.hostname) || url.hostname === '127.0.0.1'
+  ? url.pathname.startsWith('/rest/v1/')
+  : false;
+
+async function networkFirst(request, cacheName, tellPage) {
+  const cache = await caches.open(cacheName);
+  try {
+    const res = await fetch(request);
+    if (res.ok) cache.put(request, res.clone()).catch(() => { /* a full disk must not fail the read */ });
+    return res;
+  } catch (err) {
+    const kept = await cache.match(request, { ignoreVary: true });
+    if (!kept) throw err;
+    // The page says so on screen: these may be hours old.
+    if (tellPage) {
+      const windows = await self.clients.matchAll({ type: 'window' });
+      for (const w of windows) w.postMessage({ type: 'offline' });
+    }
+    return kept;
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  let url;
+  try { url = new URL(req.url); } catch { return; }
+  if (url.origin === self.location.origin) event.respondWith(networkFirst(req, SHELL, false));
+  else if (isRead(url)) event.respondWith(networkFirst(req, DATA, true));
+  else if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) event.respondWith(networkFirst(req, SHELL, false));
+});
+
+self.addEventListener('message', (event) => {
+  if ((event.data || {}).type === 'forget') event.waitUntil(caches.delete(DATA));
+});
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
