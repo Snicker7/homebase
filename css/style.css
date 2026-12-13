@@ -690,6 +690,7 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-bar { height: 4px; border-radius: 2px; background: var(--cat, var(--ink-3)); }
 .cal-bar.waiting { opacity: 0.45; }
 .cal-bar.done { opacity: 0.3; }
+.cal-bar.quiet { opacity: 0.5; }
 .cal-bar.rock { background: var(--coin); }
 .cal-bar.rock.done { background: var(--bill); opacity: 1; }
 .cal-bar.rock.missed { background: var(--brick); }
@@ -707,6 +708,8 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .cal-menu > summary::-webkit-details-marker { display: none; }
 .cal-menu-sheet { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 6px; background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r-md); }
 .cal-menu-sheet .link-btn { display: block; width: 100%; padding: 10px 12px; text-align: left; text-decoration: none; color: var(--ink); border-radius: var(--r-sm); }
+.cal-goto { display: block; padding: 8px 12px 10px; font-size: 0.85rem; color: var(--ink-3); border-bottom: 1px solid var(--rule-soft); margin-bottom: 4px; }
+.cal-goto input { display: block; width: 100%; margin-top: 4px; }
 .wk-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 8px 0 0; }
 .wk-chip { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 5px; border-radius: var(--r-md); text-decoration: none; color: var(--ink-2); }
 .wk-init { font-size: 0.7rem; color: var(--ink-3); }
