@@ -9,6 +9,7 @@
 import { esc } from './util.js';
 import { addDays, weekday } from '../supabase/functions/_shared/recur.js';
 
+const minuteOf = (time) => +time.slice(0, 2) * 60 + +time.slice(3, 5);
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -76,9 +77,15 @@ export function laneRows(entries, people) {
 
 const STATE_TEXT = { ask: 'needs check-in', done: 'done', missed: 'missed' };
 
+// The gutter says when a row starts; each entry says when it ends, because
+// two entries on one row can end at different times.
+const endText = (e) => (e.time && e.minutes
+  ? 'to ' + clockShort(('0' + Math.floor(((minuteOf(e.time) + e.minutes) % 1440) / 60)).slice(-2) + ':' + ('0' + ((minuteOf(e.time) + e.minutes) % 60)).slice(-2))
+  : '');
+
 /** One entry. named says whose it is in the sub-line, for a row with no lane to say it. */
 export function entryHtml(e, names, named) {
-  const sub = [e.sub, STATE_TEXT[e.state], named && e.person ? (names[e.person] || '') : ''].filter(Boolean).join(' · ');
+  const sub = [endText(e), e.sub, STATE_TEXT[e.state], named && e.person ? (names[e.person] || '') : ''].filter(Boolean).join(' · ');
   const cls = 'ent' + (e.kind === 'rock' ? ' rock' : '') + (e.state ? ' ' + e.state : '') + (e.href ? ' link' : '');
   const inner = '<span class="ent-title">' + (e.kind === 'rock' ? '<span class="rock-mark" aria-label="Rock">◆</span> ' : '') + esc(e.title) + '</span>' +
     (sub ? '<span class="ent-sub">' + esc(sub) + '</span>' : '');
@@ -88,7 +95,6 @@ export function entryHtml(e, names, named) {
     : '<div class="' + cls + '"' + style + ' ' + (e.attrs || '') + ' role="button" tabindex="0">' + inner + '</div>';
 }
 
-const minuteOf = (time) => +time.slice(0, 2) * 60 + +time.slice(3, 5);
 const gutter = (row) => '<span class="day-time num">' + (row.first && row.time ? clockShort(row.time) : row.time ? '' : 'all day') + '</span>';
 
 /**
@@ -163,4 +169,17 @@ export function recordHtml(counts, names, canAdd) {
       (c.needsMakeup && canAdd ? '<button type="button" class="ok-ghost" data-makeup="' + esc(c.rockId) + '" data-person="' + esc(c.person || '') + '">Add a make-up</button>' : '') +
       '</div></div>';
   }).join('') + '</div>';
+}
+
+/**
+ * A month cell's marks: one bar per entry, rocks first and in coin, events in
+ * their category colour, then a count of what did not fit. Enough to see how
+ * full a day is; the day itself is one tap away.
+ */
+export function monthBarsHtml(entries, max) {
+  const sorted = entries.slice().sort((a, b) => (a.kind === 'rock' ? 0 : 1) - (b.kind === 'rock' ? 0 : 1));
+  const bars = sorted.slice(0, max).map((e) =>
+    '<span class="cal-bar' + (e.kind === 'rock' ? ' rock' : '') + (e.state ? ' ' + e.state : '') + '"' +
+    (e.color ? ' style="--cat:' + esc(e.color) + '"' : '') + ' title="' + esc(e.title) + '"></span>').join('');
+  return bars + (sorted.length > max ? '<span class="cal-more">+' + (sorted.length - max) + '</span>' : '');
 }

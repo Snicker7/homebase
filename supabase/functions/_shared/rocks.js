@@ -212,3 +212,26 @@ export function eventTimingChanged(prev, next) {
     (prev.repeatUntil || null) !== (next.repeatUntil || null) ||
     (prev.who || null) !== (next.who || null);
 }
+
+/**
+ * The rocks on each day from..to, for a view that shows more than one week.
+ * A week nobody has opened has no instances yet, so from this week on it is
+ * drawn from the usual week: that is what it will be generated as. A past
+ * week that was never made stays empty. Returns { [day]: [{ time, minutes,
+ * person, title, status }] }.
+ */
+export function rocksByDay({ instances, madeWeeks, slots, from, to, thisWeek }) {
+  const out = {};
+  const put = (day, r) => { (out[day] ||= []).push(r); };
+  for (const i of instances) {
+    if (i.status !== 'deleted' && i.day >= from && i.day <= to) put(i.day, { time: i.time, minutes: i.minutes, person: i.person || null, title: i.title, status: i.status });
+  }
+  for (let week = weekStart(from); week <= to; week = addDays(week, 7)) {
+    if (week < thisWeek || madeWeeks.includes(week)) continue;
+    for (const s of slots) {
+      const day = addDays(week, s.weekday - 1);
+      if (day >= from && day <= to) put(day, { time: s.time, minutes: s.minutes, person: s.person || null, title: s.title, status: 'scheduled' });
+    }
+  }
+  return out;
+}
