@@ -51,7 +51,8 @@ async function loadWindow(from, to) {
   const [series, office] = await Promise.all([
     sb.from('events').select('id,title,notes,category_id,day,time,minutes,repeat,repeat_until,who,remind')
       .lte('day', fetch.to),
-    sb.from('office_items').select('*').gte('day', from).lte('day', to),
+    // The office feed is retired; its last rows are stale and stay unread.
+    Promise.resolve({ data: [], error: null }),
   ]);
   if (series.error) throw new Error(series.error.message);
   if (office.error) throw new Error(office.error.message);
@@ -607,15 +608,6 @@ $('calCatsOpen').addEventListener('click', () => {
 });
 // A tap anywhere else puts the menu away.
 document.addEventListener('click', (ev) => { if (!ev.target.closest('#calMenu')) $('calMenu').open = false; });
-
-$('calSync').addEventListener('click', async () => {
-  $('calMenu').open = false;
-  $('calSync').disabled = true;
-  const res = await api('officeRefresh', {});
-  $('calSync').disabled = false;
-  if (!res.ok) { $('calOfficeAge').hidden = false; $('calOfficeAge').textContent = res.error; return; }
-  await renderCalendar(currentView(), currentArg());
-});
 
 /* ── categories ───────────────────────────────────────────────────────────── */
 // The three system rows are the importer's and cannot be retired, but their
