@@ -19,9 +19,15 @@ test('the action list is what api routes on', () => {
 test('a minimal all-day event validates and normalizes', () => {
   const v = validateEvent(ok());
   assert.deepStrictEqual(v, {
-    id: null, who: null, title: 'Soccer', notes: '', categoryId: 'family', day: '2026-09-15',
+    id: null, who: null, remind: 60, title: 'Soccer', notes: '', categoryId: 'family', day: '2026-09-15',
     time: null, minutes: null, repeat: null, repeatUntil: null,
   });
+});
+
+test('an event chooses its reminder from the offered times, an hour unless it says', () => {
+  assert.strictEqual(validateEvent(ok({ remind: 1440 })).remind, 1440);
+  assert.strictEqual(validateEvent(ok({ remind: '0' })).remind, 0, 'none is a choice');
+  assert.deepStrictEqual(validateEvent(ok({ remind: 45 })), { error: 'that is not one of the reminder times' });
 });
 
 test('an event says who it is for, and both is the default', () => {

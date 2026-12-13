@@ -290,8 +290,12 @@
         <h2>Backups</h2>
         <p id="backupMsg" class="muted" hidden></p>
         <ul id="backupList" class="backup-list"></ul>
+        <div class="notify-row">
+          <span>Email each backup <b id="backupMail" class="num"></b></span>
+          <button id="backupMailToggle" type="button" class="ghost"></button>
+        </div>
         <button id="backupNow" type="button" class="ghost">Back up now</button>
-        <p class="hint">Homebase saves a copy of everything once a week and keeps the last twelve. They are stored with Homebase's own data, so download one now and then and keep it somewhere else. Bank connections are not in a backup; after a restore each bank is linked again.</p>
+        <p class="hint">Homebase saves a copy of everything once a week and keeps the last twelve. They are stored with Homebase's own data, so have each one emailed to you, or download one now and then, to keep a copy somewhere else. Bank connections are not in a backup; after a restore each bank is linked again.</p>
       </section>
 
       <!-- NOTIFICATIONS: push on this phone -->
@@ -305,7 +309,7 @@
         <button id="notifyTest" type="button" class="ghost" hidden>Send a test</button>
         <p id="notifyMsg" class="muted" hidden></p>
         <p id="notifyNote" class="muted" hidden></p>
-        <p class="hint">Each phone is switched on by itself. Homebase sends the morning agenda, habit reminders and check-ups, the day's chores, a reminder 15 minutes before each rock and an hour before each event, tomorrow's events at 6 PM, the 8:30 PM roundup, Sunday planning, and a note when the other one moves a rock or proposes a change. With no phone switched on, the agenda, habits and chores come by email instead.</p>
+        <p class="hint">Each phone is switched on by itself. Homebase sends the morning agenda, habit reminders and check-ups, the day's chores, a reminder 15 minutes before each rock and before each event (an hour, unless the event says otherwise), tomorrow's events at 6 PM, the 8:30 PM roundup, Sunday planning, and a note when the other one moves a rock or proposes a change. With no phone switched on, the agenda, habits and chores come by email instead.</p>
       </section>
 
       <!-- BUDGET: this month against the trailing average, and history -->
@@ -336,6 +340,7 @@
             <summary aria-label="More calendar actions">⋯</summary>
             <div class="cal-menu-sheet">
               <label class="cal-goto">Go to date <input id="calGoto" type="date" /></label>
+              <a href="#/calendar/upcoming" class="link-btn">Upcoming and search</a>
               <button id="calSync" type="button" class="link-btn">Sync office</button>
               <button id="calCatsOpen" type="button" class="link-btn">Categories</button>
               <a href="#/calendar/rules" class="link-btn">Rules and pauses</a>
@@ -402,7 +407,7 @@
               <select id="calCategory" hidden></select>
             </div>
             <details id="calMore" class="cal-more-fields">
-              <summary>Repeat and notes</summary>
+              <summary>Repeat, reminder and notes</summary>
               <label>Repeats
                 <select id="calRepeat">
                   <option value="">Never</option>
@@ -423,6 +428,16 @@
                 <label><input type="checkbox" data-weekday="7" /> Sun</label>
               </fieldset>
               <label id="calUntilWrap" hidden>Until (optional) <input id="calUntil" type="date" /></label>
+              <label>Remind
+                <select id="calRemind">
+                  <option value="0">No reminder</option>
+                  <option value="15">15 minutes before</option>
+                  <option value="60">1 hour before</option>
+                  <option value="120">2 hours before</option>
+                  <option value="1440">1 day before</option>
+                  <option value="10080">1 week before</option>
+                </select>
+              </label>
               <label>Notes <textarea id="calNotes" maxlength="2000" rows="2"></textarea></label>
             </details>
             <p id="calFormError" class="cal-error" hidden></p>

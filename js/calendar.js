@@ -10,7 +10,7 @@ import { monthMatrix, monthBounds, monthTitle, shiftMonth, dayLabel, WEEKDAY_INI
 import { weekStart } from '../supabase/functions/_shared/rocks.js';
 import { renderRocks, loadWeek, loadNames, loadRockDays, rockEntries, dayMarks, noticesHtml, denverNow, onRockChange, closeSheet } from './week.js';
 import { conflictsHtml, weekTitle } from './weekhtml.js';
-import { dayHtml, weekListHtml, weekStripHtml, dayTitle, monthBarsHtml } from './dayhtml.js';
+import { dayHtml, weekListHtml, weekStripHtml, dayTitle, monthBarsHtml, upcomingItems, upcomingHtml } from './dayhtml.js';
 import { registerSheet, openSheet, sheetClosed } from './sheet.js';
 import { renderRules, onRulesChange } from './rules.js';
 
@@ -49,7 +49,7 @@ async function loadWindow(from, to) {
   // that can move them, so they are read over the window as asked.
   const fetch = fetchWindow(from, to);
   const [series, office] = await Promise.all([
-    sb.from('events').select('id,title,notes,category_id,day,time,minutes,repeat,repeat_until,who')
+    sb.from('events').select('id,title,notes,category_id,day,time,minutes,repeat,repeat_until,who,remind')
       .lte('day', fetch.to),
     sb.from('office_items').select('*').gte('day', from).lte('day', to),
   ]);
@@ -69,7 +69,7 @@ async function loadWindow(from, to) {
   }
   const mine = rows.map((r) => ({
     id: r.id, title: r.title, notes: r.notes, categoryId: r.category_id,
-    day: r.day, time: r.time, minutes: r.minutes, repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null,
+    day: r.day, time: r.time, minutes: r.minutes, repeat: r.repeat, repeatUntil: r.repeat_until, who: r.who || null, remind: r.remind,
   }));
   for (const s of mine) SERIES.set(s.id, s);
   const items = sortOccurrences(expandAll(mine, exceptions, from, to).concat(office.data.map(officeOccurrence)));
@@ -82,7 +82,9 @@ const color = (id) => (CATS[id] && CATS[id].color) || '#8d9bb5';
 // draws it last, so what is particular to a day gets the bars first.
 const quiet = (o) => !!(CATS[o.categoryId] && CATS[o.categoryId].quiet);
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
-const VIEWS = ['day', 'week', 'month', 'rocks', 'rules'];
+const VIEWS = ['day', 'week', 'month', 'rocks', 'rules', 'upcoming'];
+// As far ahead as the expander will go in one window: five years.
+const UPCOMING_DAYS = 1825;
 
 export async function renderCalendar(asked, arg) {
   // An old link to the agenda lands on the week, which took over its job.
@@ -95,7 +97,7 @@ export async function renderCalendar(asked, arg) {
   closeEditor();
   $('calMenu').open = false;
   $('calStrip').hidden = view !== 'day';
-  $('calAdd').hidden = view === 'rocks' || view === 'rules';
+  $('calAdd').hidden = view === 'rocks' || view === 'rules' || view === 'upcoming';
   body.innerHTML = '<p class="muted">Loading…</p>';
   try {
     [, NAMES] = await Promise.all([loadCategories(), loadNames()]);
@@ -104,6 +106,7 @@ export async function renderCalendar(asked, arg) {
     else if (view === 'week') await renderWeekList(body, isDay(arg) ? arg : FOCUS);
     else if (view === 'rocks') keepFocusIn(await renderRocks(body, isDay(arg) ? arg : FOCUS));
     else if (view === 'rules') await renderRules(body);
+    else if (view === 'upcoming') await renderUpcoming(body);
     else await renderDay(body, isDay(arg) ? arg : denverToday());
   } catch (err) {
     body.innerHTML = '<p class="cal-error">' + esc(err.message) + '</p>';
@@ -157,6 +160,35 @@ async function renderWeekList(body, anyDay) {
     days.push({ day, entries: rockEntries(st, day, now).concat(items.filter((o) => o.day === day).map(eventEntry)), quiet: 0 });
   }
   body.innerHTML = noticesHtml(st, false) + weekListHtml(days, { names: NAMES, today });
+}
+
+// Everything ahead that is not routine, for finding an appointment made
+// months ago. The routine and rocks are the same every week; they are not
+// what anyone looks for here.
+async function renderUpcoming(body) {
+  const today = denverToday();
+  const { items } = await loadWindow(today, addDays(today, UPCOMING_DAYS));
+  $('calTitle').textContent = 'Upcoming';
+  $('calPrev').hidden = true; $('calNext').hidden = true;
+  const list = upcomingItems(items.filter((o) => !quiet(o) && !o.readOnly));
+  body.innerHTML = '<input id="upSearch" type="search" placeholder="Search events" aria-label="Search events" autocomplete="off" />' +
+    '<div id="upList">' + upcomingHtml(list, NAMES) + '</div><p id="upNone" class="muted" hidden>No event matches.</p>';
+  $('upSearch').addEventListener('input', () => {
+    const q = $('upSearch').value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of body.querySelectorAll('.up-row')) {
+      row.hidden = !!q && !row.dataset.text.includes(q);
+      if (!row.hidden) shown++;
+    }
+    // A month with nothing left under it is only noise.
+    for (const h of body.querySelectorAll('.up-month')) {
+      let el = h.nextElementSibling;
+      let any = false;
+      while (el && !el.classList.contains('up-month')) { if (!el.hidden) any = true; el = el.nextElementSibling; }
+      h.hidden = !any;
+    }
+    $('upNone').hidden = shown > 0 || !list.length;
+  });
 }
 
 async function renderMonth(body, ym) {
@@ -238,6 +270,7 @@ function openEditor(occurrence) {
   $('calWho').innerHTML = '<option value="">Both</option>' + Object.entries(NAMES)
     .map(([email, name]) => '<option value="' + esc(email) + '">' + esc(name) + '</option>').join('');
   $('calWho').value = (series && series.who) || '';
+  $('calRemind').value = String(series && series.remind != null ? series.remind : 60);
   // One occurrence is for the same people as the rest of its series.
   $('calWho').disabled = false;
   $('calId').value = e ? e.eventId : '';
@@ -436,6 +469,7 @@ async function submitEvent(ev) {
     repeat: repeatFromForm(day, prevRule),
     repeatUntil: $('calUntil').value || null,
     who: $('calWho').value || null,
+    remind: Number($('calRemind').value),
     resolutions: resolutionsFromForm(),
   };
   const res = editing && editing.scope === 'occurrence'

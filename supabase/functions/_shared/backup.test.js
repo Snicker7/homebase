@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import postgres from 'postgres';
-import { backupName, isBackupName, gzip, gunzip, listBackups, runBackup, backupIfDue, backupLink, dumpTables, restoreDump, KEEP } from './backup.js';
+import { backupName, isBackupName, gzip, gunzip, listBackups, runBackup, backupIfDue, backupLink, dumpTables, restoreDump, KEEP, base64, mailBackup } from './backup.js';
 
 // A storage bucket in memory, speaking the four calls backup.js makes.
 function fakeStorage(names, opts = {}) {
@@ -78,6 +78,24 @@ test('backupLink signs a real backup name and refuses anything else', async () =
 
 test('restoreDump refuses what is not a backup', async () => {
   await assert.rejects(() => restoreDump({}, { tables: {} }), /not a Homebase backup/);
+});
+
+test('base64 matches Buffer on more bytes than one call can take', () => {
+  const bytes = new Uint8Array(100000).map((_, i) => i % 251);
+  assert.strictEqual(base64(bytes), Buffer.from(bytes).toString('base64'));
+});
+
+test('mailBackup attaches the backup for the address in settings, and sends nothing without one', async () => {
+  const s = fakeStorage([]);
+  const made = await runBackup(fakeSql(), s.deps, '2026-12-13');
+  assert.ok(!JSON.stringify(made).includes('bytes'), 'logging the result does not print the backup');
+  const mails = [];
+  const mail = { send: async (m) => { mails.push(m); } };
+  assert.strictEqual(await mailBackup(() => Promise.resolve([]), mail, made), '');
+  assert.strictEqual(await mailBackup(() => Promise.resolve([{ v: 'ann@x.com' }]), mail, made), 'ann@x.com');
+  assert.strictEqual(mails.length, 1);
+  assert.strictEqual(mails[0].attachments[0].filename, 'homebase-2026-12-13.json.gz');
+  assert.deepStrictEqual(JSON.parse(await gunzip(Buffer.from(mails[0].attachments[0].content, 'base64'))).tables, { people: '[]' });
 });
 
 const DB_URL = process.env.DB_URL;

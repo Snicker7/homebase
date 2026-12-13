@@ -36,6 +36,8 @@ function occurrence(s, day) {
     // Null is both parents. Not overridable: one occurrence of a series is
     // for the same people as the rest.
     who: s.who || null,
+    // Minutes before the start that its reminder goes out; 0 is none.
+    remind: s.remind == null ? 60 : Number(s.remind),
     time: s.time ? String(s.time).slice(0, 5) : null,
     minutes: s.minutes == null ? null : Number(s.minutes),
     repeating: !!s.repeat,

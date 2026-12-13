@@ -4,8 +4,10 @@
 export function createResendMailer({ apiKey, from, replyTo, fetchImpl }) {
   const doFetch = fetchImpl || globalThis.fetch;
   return {
-    async send({ to, subject, html }) {
+    // attachments: [{ filename, content }] with content already base64.
+    async send({ to, subject, html, attachments }) {
       const body = { from, to: Array.isArray(to) ? to : [to], subject, html };
+      if (attachments && attachments.length) body.attachments = attachments;
       if (replyTo) body.reply_to = replyTo;
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',

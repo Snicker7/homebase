@@ -241,13 +241,20 @@ Deno.serve(async (req) => {
 
   // Backups: the list, a one-minute download link, and one taken now. Any
   // member may; a backup holds nothing a member cannot already read.
-  if (['backupList', 'backupLink', 'backupNow'].includes(String(p.action))) {
+  if (['backupList', 'backupLink', 'backupNow', 'backupMail'].includes(String(p.action))) {
     if (!env.serviceKey) return json({ ok: false, error: 'Backups are not set up on the server.' }, 200, cors);
     const store = { supabaseUrl: env.supabaseUrl, serviceKey: env.serviceKey };
     try {
       if (p.action === 'backupNow') return json({ ok: true, backup: await runBackup(sql, store, tzDate(new Date())) }, 200, cors);
       if (p.action === 'backupLink') return json({ ok: true, path: await backupLink(store, String(p.name || '')) }, 200, cors);
-      return json({ ok: true, backups: await listBackups(store) }, 200, cors);
+      // The weekly copy by email goes to whoever switched it on, and to one
+      // address only: it holds the household's finances.
+      if (p.action === 'backupMail') {
+        if (p.on) await sql`insert into settings (key, value) values ('backupEmailTo', to_jsonb(${String(p.user)}::text)) on conflict (key) do update set value = excluded.value`;
+        else await sql`delete from settings where key = 'backupEmailTo'`;
+      }
+      const [mailTo] = await sql`select value #>> '{}' as v from settings where key = 'backupEmailTo'`;
+      return json({ ok: true, backups: await listBackups(store), emailTo: (mailTo && mailTo.v) || '', you: p.user }, 200, cors);
     } catch (e) {
       return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }

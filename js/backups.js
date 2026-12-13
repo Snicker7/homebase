@@ -35,6 +35,11 @@ function wire() {
     if (!r.ok) { msg(r.error || 'The backup failed.', true); return; }
     await renderBackups('Saved ' + dayLabel(r.backup.day) + '.');
   });
+  $('backupMailToggle').addEventListener('click', async () => {
+    const r = await api('backupMail', { on: !$('backupMailToggle').dataset.on }).catch((e) => ({ ok: false, error: e.message }));
+    if (!r.ok) { msg(r.error || 'Could not change that.', true); return; }
+    paint(r);
+  });
   $('backupList').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('[data-backup]');
     if (!btn) return;
@@ -51,10 +56,19 @@ function wire() {
   });
 }
 
+function paint(r) {
+  $('backupList').innerHTML = backupsHtml(r.backups);
+  // To someone else is still on; say whose mailbox, since only one gets it.
+  const mine = r.emailTo && r.emailTo === r.you;
+  $('backupMail').textContent = !r.emailTo ? 'Off' : mine ? 'To you' : 'To ' + r.emailTo;
+  $('backupMailToggle').textContent = mine ? 'Turn off' : 'Send to me';
+  $('backupMailToggle').dataset.on = mine ? '1' : '';
+}
+
 export async function renderBackups(note) {
   wire();
   msg(note || '');
   const r = await api('backupList', {}).catch((e) => ({ ok: false, error: e.message }));
   if (!r.ok) { $('backupList').innerHTML = ''; msg(r.error || 'Could not read the backups.', true); return; }
-  $('backupList').innerHTML = backupsHtml(r.backups);
+  paint(r);
 }

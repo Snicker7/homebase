@@ -4,19 +4,32 @@ import assert from 'node:assert';
 import postgres from 'postgres';
 import { startingSoon, eventPush, tomorrowPush, gatherEventReminders } from './eventremind.js';
 
-const occ = (time, title, more) => Object.assign({ eventId: 'e-' + title, day: '2026-12-15', time, title, who: null, categoryId: 'family' }, more);
+const occ = (time, title, more) => Object.assign({ eventId: 'e-' + title, day: '2026-12-15', time, title, who: null, categoryId: 'family', remind: 60 }, more);
+const at = (minute, day) => ({ day: day || '2026-12-15', minute });
 
-test('startingSoon takes timed events between 30 and 60 minutes away', () => {
-  const list = [occ('09:00', 'Dentist'), occ('08:20', 'Too soon'), occ('10:30', 'Too far'), occ(null, 'All day')];
-  const at = (minute) => startingSoon(list, minute).map((o) => o.title);
-  assert.deepStrictEqual(at(8 * 60), ['Dentist'], '60 minutes ahead is in');
-  assert.deepStrictEqual(at(8 * 60 + 29), ['Dentist'], '31 minutes ahead is in');
-  assert.deepStrictEqual(at(8 * 60 + 30), [], '30 minutes ahead is out: made too late to need one');
-  assert.deepStrictEqual(at(7 * 60 + 55), [], 'not yet');
+test('startingSoon takes a timed event inside its lead and outside the second half of it', () => {
+  const list = [occ('09:00', 'Dentist'), occ('08:20', 'Too soon'), occ('10:30', 'Too far'), occ(null, 'All day'), occ('09:00', 'Silent', { remind: 0 })];
+  const due = (minute) => startingSoon(list, at(minute)).map((o) => o.title);
+  assert.deepStrictEqual(due(8 * 60), ['Dentist'], '60 minutes ahead is in');
+  assert.deepStrictEqual(due(8 * 60 + 29), ['Dentist'], '31 minutes ahead is in');
+  assert.deepStrictEqual(due(8 * 60 + 30), [], '30 minutes ahead is out: made too late to need one');
+  assert.deepStrictEqual(due(7 * 60 + 55), [], 'not yet');
+});
+
+test('startingSoon honours each event\'s own lead, across days', () => {
+  const list = [occ('09:00', 'Quarter', { remind: 15 }), occ('09:00', 'Day', { remind: 1440 }), occ('09:00', 'Week', { remind: 10080 })];
+  const due = (minute, day) => startingSoon(list, at(minute, day)).map((o) => o.title);
+  assert.deepStrictEqual(due(8 * 60 + 45), ['Quarter']);
+  assert.deepStrictEqual(due(9 * 60, '2026-12-14'), ['Day'], 'a day ahead to the minute');
+  assert.deepStrictEqual(due(9 * 60 + 5, '2026-12-08'), ['Week']);
+  assert.deepStrictEqual(due(8 * 60, '2026-12-14'), [], 'a day and an hour ahead: not yet');
 });
 
 test('eventPush says when it starts and opens its day', () => {
-  assert.deepStrictEqual(eventPush(occ('14:30', 'Dentist')), { title: 'Dentist', body: 'Starts at 2:30 PM', url: '#/calendar/day/2026-12-15' });
+  const o = occ('14:30', 'Dentist');
+  assert.deepStrictEqual(eventPush(o, at(0)), { title: 'Dentist', body: 'Starts at 2:30 PM', url: '#/calendar/day/2026-12-15' });
+  assert.strictEqual(eventPush(o, at(0, '2026-12-14')).body, 'Tomorrow at 2:30 PM');
+  assert.strictEqual(eventPush(o, at(0, '2026-12-08')).body, 'Tue 15, 2:30 PM');
 });
 
 test('tomorrowPush lists the first three with their times, and is null for an empty day', () => {

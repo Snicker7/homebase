@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { clockShort, dayTitle, weekStripHtml, laneRows, entryHtml, dayHtml, weekListHtml, recordHtml, monthBarsHtml } from './dayhtml.js';
+import { clockShort, dayTitle, weekStripHtml, laneRows, entryHtml, dayHtml, weekListHtml, recordHtml, monthBarsHtml, upcomingItems, upcomingHtml } from './dayhtml.js';
 
 const SAM = 'sam@x.com';
 const SIERRA = 'sierra@x.com';
@@ -148,4 +148,23 @@ test('monthBarsHtml leads with what is particular to the day and counts what doe
   assert.strictEqual((html.match(/class="cal-bar/g) || []).length, 4);
   assert.match(html, /<span class="cal-more">\+1<\/span>/);
   assert.strictEqual(monthBarsHtml([], 4), '');
+});
+
+test('upcomingItems keeps every one-off and only the next of anything that repeats', () => {
+  const o = (day, title, eventId, repeating) => ({ day, time: '09:00', title, eventId, repeating, notes: '' });
+  const got = upcomingItems([o('2026-12-15', 'Piano', 'p', true), o('2026-12-16', 'Dentist', 'd', false), o('2026-12-22', 'Piano', 'p', true), o('2027-03-04', 'Checkup', 'c', false)]);
+  assert.deepStrictEqual(got.map((x) => x.day + ' ' + x.title), ['2026-12-15 Piano', '2026-12-16 Dentist', '2027-03-04 Checkup']);
+});
+
+test('upcomingHtml heads each month, links each row to its day, and carries searchable words', () => {
+  const html = upcomingHtml([
+    { day: '2026-12-16', time: '09:00', title: 'Dentist', notes: 'Dr. Lee <3', eventId: 'd', repeating: false, who: 'sam@x.com' },
+    { day: '2027-03-04', time: null, title: 'Checkup', notes: '', eventId: 'c', repeating: true, who: null },
+  ], { 'sam@x.com': 'Sam' });
+  assert.match(html, /<h3 class="up-month">December 2026<\/h3>/);
+  assert.match(html, /<h3 class="up-month">March 2027<\/h3>/);
+  assert.match(html, /href="#\/calendar\/day\/2026-12-16" data-text="dentist dr\. lee &lt;3"/);
+  assert.match(html, /9a · Sam/);
+  assert.match(html, /all day · repeats/);
+  assert.match(upcomingHtml([], {}), /Nothing ahead/);
 });
