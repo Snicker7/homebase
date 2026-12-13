@@ -16,6 +16,8 @@ export async function registerWorker() {
     // A tap on a notification while Homebase is open asks the page to move.
     navigator.serviceWorker.addEventListener('message', (e) => {
       const d = e.data || {};
+      // The worker answered a read from what it had kept: there is no signal.
+      if (d.type === 'offline') { banner('No connection. Showing what was loaded last; changes will not save.', true); return; }
       if (d.type !== 'navigate' || !d.url) return;
       try { location.hash = new URL(d.url).hash || '#/'; } catch { /* stay put */ }
     });
