@@ -4,6 +4,7 @@ import { $, esc, money, banner, storageWritable, denverToday } from './util.js';
 import { renderInbox, refreshInboxCount, wireInboxTabs } from './inbox.js';
 import { renderAccounts } from './bank.js';
 import { renderNotifications, registerWorker } from './push.js';
+import { renderBackups } from './backups.js';
 import { renderBudget } from './reports.js';
 import { renderCalendar } from './calendar.js';
 
@@ -76,8 +77,8 @@ function setUpdating(on) {
 }
 
 function setView(name) {
-  ['loginView', 'checkinView', 'dashView', 'adminView', 'inboxView', 'accountsView', 'notifyView', 'budgetView', 'calendarView'].forEach((v) => ($(v).hidden = true));
-  $({ login: 'loginView', checkin: 'checkinView', dash: 'dashView', admin: 'adminView', inbox: 'inboxView', accounts: 'accountsView', notify: 'notifyView', budget: 'budgetView', calendar: 'calendarView' }[name]).hidden = false;
+  ['loginView', 'checkinView', 'dashView', 'adminView', 'inboxView', 'accountsView', 'notifyView', 'backupView', 'budgetView', 'calendarView'].forEach((v) => ($(v).hidden = true));
+  $({ login: 'loginView', checkin: 'checkinView', dash: 'dashView', admin: 'adminView', inbox: 'inboxView', accounts: 'accountsView', notify: 'notifyView', backups: 'backupView', budget: 'budgetView', calendar: 'calendarView' }[name]).hidden = false;
   $('loginBrand').hidden = name !== 'login';
   // On the calendar the wallet strip folds to one line: the day needs the room.
   document.body.classList.toggle('on-calendar', name === 'calendar');
@@ -110,6 +111,7 @@ async function route() {
   if (h === '#/inbox') { setView('inbox'); await renderInbox(); return; }
   if (h === '#/accounts') { setView('accounts'); await renderAccounts(); return; }
   if (h === '#/notifications') { setView('notify'); await renderNotifications(); return; }
+  if (h === '#/backups') { setView('backups'); await renderBackups(); return; }
   if (h === '#/budget') { setView('budget'); await renderBudget('month'); return; }
   if (h === '#/budget/history') { setView('budget'); await renderBudget('history'); return; }
   if (h === '#/budget/months') { setView('budget'); await renderBudget('months'); return; }

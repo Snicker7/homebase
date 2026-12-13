@@ -1,11 +1,12 @@
-// The five-minute clock for rocks: reminders, the evening roundup, and the
-// Sunday planning nudge. Kept apart from dispatch, which sends mail and runs
+// The five-minute clock: rock reminders, the evening roundup, the Sunday
+// planning nudge, and the reminders for calendar events. Kept apart from dispatch, which sends mail and runs
 // hourly; nothing here should ever be able to mail anyone twelve times an hour.
 import postgres from 'postgres';
 import { readEnv } from '../_shared/env.js';
 import { corsHeaders, json } from '../_shared/cors.js';
 import { tzNow } from '../_shared/clock.js';
 import { gatherTimed } from '../_shared/remind.js';
+import { gatherEventReminders } from '../_shared/eventremind.js';
 import { sendAlerts, vapidReady } from '../_shared/push.js';
 
 const env = readEnv();
@@ -21,7 +22,8 @@ Deno.serve(async (req) => {
     // Without keys nothing could be delivered, and marking a reminder as sent
     // would lose it for good.
     if (!vapidReady(env.vapid)) return json({ ...result, skipped: 'push keys are not set' }, 200, cors);
-    const alerts = await gatherTimed(sql, tzNow(new Date()));
+    const now = tzNow(new Date());
+    const alerts = (await gatherTimed(sql, now)).concat(await gatherEventReminders(sql, now));
     result.due = alerts.length;
     const out = await sendAlerts({ sql, vapid: env.vapid }, alerts);
     result.sent = out.sent;

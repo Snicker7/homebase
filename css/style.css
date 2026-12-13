@@ -633,6 +633,9 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 
 /* ── notifications ─────────────────────────────────────────────────────── */
 .notify-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--rule-soft); margin-bottom: 12px; }
+.backup-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.backup-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule-soft); }
+.backup-list .num { margin-left: 8px; font-size: 0.85rem; }
 .notify-row b { margin-left: 8px; color: var(--coin); }
 
 /* ── budget ────────────────────────────────────────────────────────────── */

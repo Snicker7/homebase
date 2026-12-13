@@ -8,6 +8,7 @@ import { importFeed } from '../_shared/officefeed.js';
 import { tzDate, tzHourStr } from '../_shared/clock.js';
 import { gatherDigest, digestDays, renderDigest } from '../_shared/caldigest.js';
 import { digestPush, pushOrMail } from '../_shared/push.js';
+import { backupIfDue } from '../_shared/backup.js';
 import { ensureWeeks } from '../_shared/rockdb.js';
 
 const env = readEnv();
@@ -63,6 +64,17 @@ Deno.serve(async (req) => {
     await ensureWeeks(sql, tzDate(new Date()));
   } catch (e) {
     result.failures.push('rock weeks — ' + ((e as Error)?.message || e));
+    result.ok = false;
+  }
+  // The weekly backup. Asked every hour and due once a week, so a failed or
+  // missed hour is made up by the next one.
+  try {
+    if (env.serviceKey) {
+      const made = await backupIfDue(sql, { supabaseUrl: env.supabaseUrl, serviceKey: env.serviceKey }, tzDate(new Date()));
+      if (made) console.log('backup', JSON.stringify(made));
+    }
+  } catch (e) {
+    result.failures.push('backup — ' + ((e as Error)?.message || e));
     result.ok = false;
   }
   // The calendar digest reads tables the habits snapshot does not carry, so it
