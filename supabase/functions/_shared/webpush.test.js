@@ -90,6 +90,16 @@ test('buildPushRequest carries the headers a push service requires', async () =>
   assert.deepStrictEqual(JSON.parse(new TextDecoder().decode(plain.slice(0, -1))), { title: 'Today', body: 'Dinner', url: '#/calendar' });
 });
 
+test('buildPushRequest with no payload sends no body and no encoding', async () => {
+  const ph = await phone();
+  const keys = await generateVapidKeys();
+  const req = await buildPushRequest(ph.sub, null, { subject: 'https://homebase.samnichols.dev', ...keys }, Date.now());
+  assert.strictEqual(req.body, undefined);
+  assert.strictEqual(req.headers['Content-Encoding'], undefined);
+  assert.strictEqual(req.headers.TTL, '86400');
+  assert.match(req.headers.Authorization, /^vapid t=/);
+});
+
 // RFC 8291 appendix A, with the RFC's own keys. The round-trip tests above
 // derive keys with the same function on both ends, so only a published
 // example can show the derivation is the one a real browser uses.
