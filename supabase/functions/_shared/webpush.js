@@ -96,15 +96,18 @@ export async function encryptPayload(sub, bytes) {
   return concat(salt, size, new Uint8Array([asPublic.length]), asPublic, sealed);
 }
 
-/** Everything fetch needs to deliver one message to one browser. */
+/**
+ * Everything fetch needs to deliver one message to one browser. A null
+ * payload makes a push with no body: nothing to encrypt, so nothing for the
+ * phone to fail to decrypt. The test uses it to tell delivery from decryption.
+ */
 export async function buildPushRequest(sub, payload, vapid, now) {
-  const body = await encryptPayload(sub, enc.encode(JSON.stringify(payload)));
+  const body = payload == null ? undefined : await encryptPayload(sub, enc.encode(JSON.stringify(payload)));
   return {
     url: sub.endpoint,
     headers: {
       Authorization: await vapidHeader({ endpoint: sub.endpoint, subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey, now }),
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream',
+      ...(body ? { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' } : {}),
       // A day: a reminder that arrives after that is noise.
       TTL: '86400',
       // Without this a push service may hold the message until the phone next

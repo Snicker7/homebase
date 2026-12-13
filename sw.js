@@ -11,7 +11,7 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* show the fallback */ }
   event.waitUntil(self.registration.showNotification(String(data.title || 'Homebase'), {
-    body: String(data.body || ''),
+    body: String(data.body || (event.data ? '' : 'Step 3 of 3: an empty push reached this phone.')),
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
     data: { url: String(data.url || '') },
