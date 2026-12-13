@@ -1,9 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { ROCK_ACTIONS, validateWho, validateWeek, validateCheckIn, validateMove, validateAdd, validateResolutions } from './rockactions.js';
+import { ROCK_ACTIONS, validateSlot, validateSlotId, validateCover, validateWho, validateWeek, validateCheckIn, validateMove, validateAdd, validateResolutions } from './rockactions.js';
 
-test('ROCK_ACTIONS lists the five actions api routes here', () => {
-  assert.deepStrictEqual(ROCK_ACTIONS, ['rockWeek', 'rockCheckIn', 'rockMove', 'rockDelete', 'rockAdd']);
+test('ROCK_ACTIONS lists the eight actions api routes here', () => {
+  assert.deepStrictEqual(ROCK_ACTIONS, ['rockWeek', 'rockCheckIn', 'rockMove', 'rockDelete', 'rockAdd', 'rockCover', 'slotSave', 'slotDelete']);
+});
+
+test('validateSlot: a rock, a weekday, a time that ends by midnight, and a name', () => {
+  const ok = (more) => ({ rockId: 'magic-night', person: 'Sam@x.com', weekday: 1, time: '16:30', minutes: 240, title: ' Game night ', ...more });
+  assert.deepStrictEqual(validateSlot(ok()), { id: null, rockId: 'magic-night', person: 'sam@x.com', weekday: 1, time: '16:30', minutes: 240, title: 'Game night' });
+  assert.strictEqual(validateSlot(ok({ id: '7', person: '' })).id, 7);
+  assert.strictEqual(validateSlot(ok({ person: '' })).person, null);
+  for (const bad of [{ rockId: '' }, { weekday: 8 }, { time: '25:00' }, { minutes: 0 }, { time: '22:00', minutes: 180 }, { title: ' ' }, { id: 'x' }, { person: 'the dog' }]) {
+    assert.ok(validateSlot(ok(bad)).error, JSON.stringify(bad));
+  }
+  assert.deepStrictEqual(validateSlotId({ id: '3' }), { id: 3 });
+  assert.ok(validateSlotId({ id: 'x' }).error);
+});
+
+test('validateCover: one of you, or blank for both', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  assert.deepStrictEqual(validateCover({ id, person: 'Sam@X.com' }), { id, person: 'sam@x.com' });
+  assert.deepStrictEqual(validateCover({ id, person: '' }), { id, person: null });
+  assert.ok(validateCover({ id, person: 'the dog' }).error);
+  assert.ok(validateCover({ person: 'sam@x.com' }).error);
 });
 
 test('validateWho: blank is both, an email is lowercased, anything else is refused', () => {

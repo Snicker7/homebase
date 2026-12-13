@@ -89,6 +89,22 @@ export function pauseAlert(kind, { actor, week, reason }) {
   return { title: actor + ' ended the pause for ' + span, body: 'Minimums and reminders are back on.', url: rocksUrl(week) };
 }
 
+const EVERY = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+
+/** kind is 'Added', 'Changed' or 'Removed'; slot is { title, weekday, time }. */
+export const usualWeekAlert = (actor, kind, slot) => ({
+  title: actor + ' changed the usual week',
+  body: kind + ' ' + slot.title + ', ' + EVERY[slot.weekday - 1] + ' ' + clock12(slot.time),
+  url: RULES_URL,
+});
+
+/** Who a shared rock is for changed: one parent has it, or both again. */
+export const coverAlert = (actor, inst, name) => ({
+  title: actor + ' changed who has ' + inst.title,
+  body: whenLabel(inst.day, inst.time) + ': ' + (name ? name + ' has it' : 'both of you'),
+  url: dayUrl(inst.day),
+});
+
 export const reminderPush = (inst) => ({
   title: inst.title,
   body: 'Starts at ' + clock12(inst.time),
@@ -102,6 +118,9 @@ export function roundupPush(instances) {
     title: instances.length === 1 ? '1 rock needs a check-in' : instances.length + ' rocks need a check-in',
     body: listed(instances.map((i) => i.title)),
     url: dayUrl(instances[instances.length - 1].day),
+    // What is being asked about, for the sender that can turn a short list
+    // into pushes with Done and Missed on them.
+    ask: instances.map((i) => ({ id: i.id, title: i.title, day: i.day })),
   };
 }
 

@@ -92,11 +92,77 @@ test('rockdb: check-in, move, delete and add follow the rules', { skip: !DB_URL 
     // Add: the make-up. Past target is fine; the wrong person is not.
     const added = await rockAction(sql, 'rockAdd', { rockId: 'dinners', person: null, day: day(0), time: '12:00' }, MON);
     assert.strictEqual(added.ok, true);
-    assert.deepStrictEqual(await rockAction(sql, 'rockAdd', { rockId: 'dinners', person: ANN, day: day(0), time: '13:30' }, MON), { ok: false, error: 'Dinners at home is for both of you' });
+    // A shared rock may be one parent's: it counts for the household all the same.
+    assert.strictEqual((await rockAction(sql, 'rockAdd', { rockId: 'dinners', person: ANN, day: day(0), time: '13:30' }, MON)).ok, true);
     assert.deepStrictEqual(await rockAction(sql, 'rockAdd', { rockId: 'workouts', person: null, day: day(0), time: '13:30' }, MON), { ok: false, error: 'Workouts needs to be for one of you' });
     assert.deepStrictEqual(await rockAction(sql, 'rockAdd', { rockId: 'dinners', person: null, day: day(0), time: '12:30' }, MON), { ok: false, error: 'that overlaps Dinner' });
     assert.deepStrictEqual(await rockAction(sql, 'rockAdd', { rockId: 'dinners', person: null, day: '2027-01-04', time: '12:00' }, MON), { ok: false, error: 'a rock can be added to this week or next' });
     assert.deepStrictEqual(await rockAction(sql, 'rockAdd', { rockId: 'nope', person: null, day: day(0), time: '12:00' }, MON), { ok: false, error: 'unknown rock' });
+  } finally { await sql.end(); }
+});
+
+test('rockdb: one parent can cover a shared rock, and it still counts for both', { skip: !DB_URL && 'set DB_URL' }, async () => {
+  const sql = postgres(DB_URL);
+  try {
+    await reset(sql);
+    const dinner = find(await week(sql), 'dinners', day(0));
+    const alerts = [];
+    assert.deepStrictEqual(await rockAction(sql, 'rockCover', { id: dinner.id, person: BO }, { ...MON, alerts }), { ok: true });
+    assert.strictEqual(find(await week(sql), 'dinners', day(0), BO).id, dinner.id, 'Monday dinner is Bo\'s alone');
+    assert.match(alerts[0].message.title, /Ann changed who has Dinner/);
+    assert.match(alerts[0].message.body, /Bo has it/);
+    // Ann's Monday evening is now free: a rock of hers can go where dinner was.
+    const gym = find(await week(sql), 'workouts', day(0), ANN);
+    assert.deepStrictEqual(await rockAction(sql, 'rockMove', { id: gym.id, day: day(0), time: '16:45' }, MON), { ok: true });
+    // And back to both is refused while her gym sits there.
+    const back = await rockAction(sql, 'rockCover', { id: dinner.id, person: null }, MON);
+    assert.strictEqual(back.ok, false);
+    assert.match(back.error, /overlaps/);
+    // Seven dinners, minimum five: two may go, the third may not, whoever they are for.
+    const list = await week(sql);
+    assert.strictEqual((await rockAction(sql, 'rockDelete', { id: find(list, 'dinners', day(1)).id }, MON)).ok, true);
+    assert.strictEqual((await rockAction(sql, 'rockDelete', { id: find(list, 'dinners', day(2)).id }, MON)).ok, true);
+    const third = await rockAction(sql, 'rockDelete', { id: dinner.id }, MON);
+    assert.strictEqual(third.ok, false, 'Bo\'s dinner is one of the five');
+    // An each rock is its person's own.
+    const refused = await rockAction(sql, 'rockCover', { id: find(list, 'workouts', day(1), ANN).id, person: BO }, MON);
+    assert.strictEqual(refused.ok, false);
+  } finally { await sql.end(); }
+});
+
+test('rockdb: the usual week can be added to, changed and trimmed, and the weeks on the calendar follow', { skip: !DB_URL && 'set DB_URL' }, async () => {
+  const sql = postgres(DB_URL);
+  try {
+    await reset(sql);
+    // Wednesday noon: Monday to Wednesday have happened or are happening.
+    const WED = at(2, 720);
+    const next = () => listInstances(sql, '2026-12-21', '2026-12-21');
+    const alerts = [];
+    const slot = { id: null, rockId: 'date-night', person: null, weekday: 2, time: '19:00', minutes: 120, title: 'Game night' };
+    const made = await rockAction(sql, 'slotSave', slot, { ...WED, alerts });
+    assert.strictEqual(made.ok, true);
+    assert.deepStrictEqual([alerts[0].message.title, alerts[0].message.body], ['Ann changed the usual week', 'Added Game night, Tuesdays 7:00 PM']);
+    assert.strictEqual((await week(sql)).filter((i) => i.title === 'Game night').length, 0, 'this Tuesday has passed');
+    assert.strictEqual((await next()).filter((i) => i.title === 'Game night' && i.day === '2026-12-22').length, 1, 'next Tuesday has one');
+
+    assert.strictEqual((await rockAction(sql, 'slotSave', { ...slot, id: made.id, weekday: 4, time: '18:00', person: BO }, WED)).ok, true);
+    const moved = (await week(sql)).find((i) => i.title === 'Game night');
+    assert.ok(!moved, 'this week had none to move');
+    const nextOne = (await next()).find((i) => i.title === 'Game night');
+    assert.deepStrictEqual([nextOne.day, nextOne.time, nextOne.person], ['2026-12-24', '18:00', BO], 'a shared rock\'s slot can pass to one parent');
+
+    assert.deepStrictEqual(await rockAction(sql, 'slotSave', { ...slot, rockId: 'workouts' }, WED), { ok: false, error: 'Workouts needs to be for one of you' });
+    assert.strictEqual((await rockAction(sql, 'slotSave', { ...slot, id: made.id, rockId: 'dinners' }, WED)).ok, false, 'a slot keeps its rock');
+
+    // Removing: the game night goes, since the real date night still meets the minimum of one.
+    assert.deepStrictEqual(await rockAction(sql, 'slotDelete', { id: made.id }, WED), { ok: true, kept: 0 });
+    assert.strictEqual((await next()).filter((i) => i.title === 'Game night' && i.status !== 'deleted').length, 0);
+    // Removing the only date night: the ones on the calendar stay, as the minimum demands.
+    const [dn] = await sql`select id from rock_slots where rock_id = 'date-night'`;
+    assert.deepStrictEqual(await rockAction(sql, 'slotDelete', { id: dn.id }, WED), { ok: true, kept: 2 });
+    assert.strictEqual((await next()).filter((i) => i.rockId === 'date-night' && i.status === 'scheduled').length, 1, 'still on next week');
+    assert.strictEqual((await sql`select 1 from rock_slots where rock_id = 'date-night'`).length, 0, 'but gone from the usual week');
+    assert.strictEqual((await rockAction(sql, 'slotDelete', { id: dn.id }, WED)).ok, false);
   } finally { await sql.end(); }
 });
 

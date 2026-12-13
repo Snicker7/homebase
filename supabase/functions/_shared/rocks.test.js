@@ -53,6 +53,18 @@ test('sharesPerson: both meets everyone, two different people miss', () => {
 });
 
 /* ── counting ──────────────────────────────────────────────────────────── */
+test('a shared rock has one count, whichever parent each instance is for', () => {
+  const list = dinners(5);
+  list[0].person = SIERRA; // Monday's dinner is hers alone
+  const c = rockCounts(ROCKS, [], list).find((x) => x.rockId === 'dinners');
+  assert.deepStrictEqual([c.person, c.count, c.counted], [null, 5, 'shared'], 'her dinner still counts for the household');
+  const rule = ROCKS[0];
+  assert.strictEqual(canDelete(rule, list, list[0]), false, 'at the minimum of 5, hers cannot go');
+  assert.strictEqual(canDelete(rule, list.concat(inst('dinners', day(5), '16:45', 65)), list[0]), true, 'with a sixth it can');
+  const gym = [inst('workouts', day(0), '06:00', 60, { person: SAM }), inst('workouts', day(0), '07:30', 45, { person: SIERRA })];
+  assert.strictEqual(canDelete({ ...ROCKS[1], minimum: 1 }, gym, gym[0]), false, 'an each rock still counts per person');
+});
+
 test('rockCounts counts done and scheduled, per person for an each rock', () => {
   const slots = [{ rockId: 'workouts', person: SAM }, { rockId: 'workouts', person: SIERRA }];
   const list = [

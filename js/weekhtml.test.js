@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { weekTitle, dayHeading, dayOptions, sheetHtml, addSheetHtml, conflictsHtml, proposalsHtml, pausedHtml, rulesHtml } from './weekhtml.js';
+import { weekTitle, dayHeading, dayOptions, sheetHtml, addSheetHtml, conflictsHtml, proposalsHtml, pausedHtml, rulesHtml, usualWeekHtml } from './weekhtml.js';
 
 const SIERRA = 'sierra@x.com';
 const names = { [SIERRA]: 'Sierra', 'sam@x.com': 'Sam' };
@@ -134,4 +134,23 @@ test('rulesHtml offers a form, a decision, or a withdrawal, by whose move it is'
   assert.match(hers, new RegExp('data-rule-withdraw="' + RID + '"'), 'the proposer withdraws');
   assert.match(hers, new RegExp('data-pause-end="' + PID + '"[^>]*>Withdraw'));
   assert.doesNotMatch(hers, /data-pause-form/, 'no weeks left to pause, no form');
+});
+
+test('usualWeekHtml lists each day in time order and offers the form to add or change a line', () => {
+  const rocks = [{ id: 'magic-night', name: 'Game or magic night', emoji: '' }, { id: 'dinners', name: 'Dinners at home', emoji: '' }];
+  const slots = [
+    { id: 2, rock_id: 'dinners', person: null, weekday: 1, time: '16:45:00', minutes: 65, title: 'Dinner' },
+    { id: 9, rock_id: 'magic-night', person: 'sam@x.com', weekday: 1, time: '16:30:00', minutes: 240, title: 'Game <night>' },
+  ];
+  const html = usualWeekHtml(slots, rocks, { 'sam@x.com': 'Sam' }, null);
+  assert.ok(html.indexOf('Game &lt;night&gt;') < html.indexOf('Dinner<'), 'earlier first, and escaped');
+  assert.match(html, /Game or magic night · Sam/);
+  assert.match(html, /data-slot-edit="9"/);
+  assert.ok(!/Tuesday<\/h4>/.test(html), 'an empty day has no heading');
+  assert.match(html, /data-slot-form=""/);
+  const editing = usualWeekHtml(slots, rocks, { 'sam@x.com': 'Sam' }, slots[1]);
+  assert.match(editing, /data-slot-form="9"/);
+  assert.match(editing, /name="rockId" disabled/);
+  assert.match(editing, /value="16:30"/);
+  assert.match(editing, /data-slot-delete="9"/);
 });

@@ -154,7 +154,7 @@ export async function renderRocks(body, arg) {
   const st = await loadWeek(week);
   const counts = (st.generated || st.instances.length ? rockCounts(st.rocks, st.slots, st.instances) : []).map((c) => ({
     ...c,
-    done: st.instances.filter((i) => i.rockId === c.rockId && (i.person || null) === c.person && i.status === 'done').length,
+    done: st.instances.filter((i) => i.rockId === c.rockId && (c.counted === 'shared' || (i.person || null) === c.person) && i.status === 'done').length,
   }));
   const canAdd = week === thisWeek || week === addDays(thisWeek, 7);
   body.innerHTML = noticesHtml(st, true) + recordHtml(counts, st.names, canAdd) +
@@ -219,6 +219,8 @@ $('rockSheet').addEventListener('click', async (ev) => {
   if (!open) return;
   const check = ev.target.closest('[data-checkin]');
   if (check) { await act('rockCheckIn', { id: open.id, status: check.dataset.checkin }); return; }
+  const cover = ev.target.closest('[data-cover]');
+  if (cover) { await act('rockCover', { id: open.id, person: cover.dataset.cover || null }); return; }
   if (ev.target.closest('[data-delete]')) await act('rockDelete', { id: open.id });
 });
 

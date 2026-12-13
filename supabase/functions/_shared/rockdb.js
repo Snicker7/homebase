@@ -5,10 +5,10 @@
 import { addDays, expandAll, PAD_DAYS } from './recur.js';
 import { saveEvent, saveOccurrence, listExceptions } from './caldb.js';
 import {
-  weekStart, counted, hasEnded, checkInOpen, slotProblem, blocksOf, findConflicts,
+  weekStart, counted, sameCount, hasEnded, checkInOpen, slotProblem, blocksOf, findConflicts,
   describeConflicts, applyResolutions, eventTimingChanged, rulesForWeek,
 } from './rocks.js';
-import { changeAlert, makeupAlert } from './rockalerts.js';
+import { changeAlert, makeupAlert, coverAlert, usualWeekAlert } from './rockalerts.js';
 
 // Not the habits lock (7461): a calendar write must not queue behind a
 // dashboard load.
@@ -124,12 +124,12 @@ export async function rockAction(sql, action, v, ctx) {
         if (!rock) return refuse('unknown rock');
         const week = weekStart(v.day);
         if (week !== thisWeek && week !== addDays(thisWeek, 7)) return refuse('a rock can be added to this week or next');
-        if (rock.counted === 'shared' && v.person) return refuse(rock.name + ' is for both of you');
         // The length and the name come from the rock's usual slot. For an
         // `each` rock that also settles who may have one: only someone with a
         // slot of their own.
         const [like] = await tx`select minutes, title from rock_slots
-          where rock_id = ${rock.id} and person is not distinct from ${v.person} order by weekday limit 1`;
+          where rock_id = ${rock.id} and (${rock.counted === 'shared'} or person is not distinct from ${v.person})
+          order by (person is not distinct from ${v.person}) desc, weekday limit 1`;
         if (!like) return refuse(v.person ? rock.name + ' is not one of their rocks' : rock.name + ' needs to be for one of you');
         await generate(tx, week, now.day);
         const candidate = { id: '', rockId: rock.id, person: v.person, week, minutes: Number(like.minutes), title: like.title };
@@ -139,6 +139,59 @@ export async function rockAction(sql, action, v, ctx) {
           values (${rock.id}, ${v.person}, ${week}, ${v.day}, ${v.time}, ${like.minutes}, ${like.title}, ${user}) returning id`;
         const home = await household(tx, user);
         alerts.push({ to: home.others, message: changeAlert(home.actor, [{ kind: 'added', title: like.title, day: v.day, time: v.time }]) });
+        return { ok: true, id: row.id };
+      }
+
+      // The usual week. A change reaches the weeks already copied from it too,
+      // from tomorrow on: someone who adds game night expects it next Monday,
+      // not in three weeks. Today and the past stay as they happened.
+      if (action === 'slotDelete') {
+        const [slot] = await tx`select id, title, weekday, to_char(time, 'HH24:MI') as time from rock_slots where id = ${v.id}`;
+        if (!slot) return refuse('that is no longer in the usual week');
+        const coming = await tx`select id from rock_instances where slot_id = ${slot.id} and status = 'scheduled' and day > ${now.day}::date`;
+        // One that would take its week below the minimum stays where it is,
+        // as a one-off; the guard decides, as it does for any delete.
+        let kept = 0;
+        for (const c of coming) {
+          try {
+            await tx.savepoint((sp) => sp`update rock_instances set status = 'deleted', updated_by = ${user}, updated_at = now() where id = ${c.id}`);
+          } catch (e) {
+            if (e.code !== 'P0001') throw e;
+            kept++;
+          }
+        }
+        await tx`delete from rock_slots where id = ${slot.id}`;
+        const home = await household(tx, user);
+        alerts.push({ to: home.others, message: usualWeekAlert(home.actor, 'Removed', slot) });
+        return { ok: true, kept };
+      }
+      if (action === 'slotSave') {
+        const [rock] = await tx`select id, name, counted from rocks where id = ${v.rockId}`;
+        if (!rock) return refuse('unknown rock');
+        if (rock.counted === 'each' && !v.person) return refuse(rock.name + ' needs to be for one of you');
+        if (v.person) {
+          const [known] = await tx`select 1 from people where email = ${v.person}`;
+          if (!known) return refuse('who must be one of you, or both');
+        }
+        const home = await household(tx, user);
+        if (v.id) {
+          const [old] = await tx`select rock_id, person from rock_slots where id = ${v.id}`;
+          if (!old) return refuse('that is no longer in the usual week');
+          if (old.rock_id !== rock.id) return refuse('a slot keeps its rock; remove it and add the other');
+          if (rock.counted === 'each' && (old.person || null) !== v.person) return refuse(rock.name + ' is counted per person; remove it and add one for the other');
+          await tx`update rock_slots set person = ${v.person}, weekday = ${v.weekday}, time = ${v.time}, minutes = ${v.minutes}, title = ${v.title} where id = ${v.id}`;
+          await tx`update rock_instances i set day = i.week + ${v.weekday - 1}::int, time = ${v.time}, minutes = ${v.minutes}, title = ${v.title},
+              person = ${v.person}, updated_by = ${user}, updated_at = now()
+            where i.slot_id = ${v.id} and i.status = 'scheduled' and i.day > ${now.day}::date and i.week + ${v.weekday - 1}::int > ${now.day}::date`;
+          alerts.push({ to: home.others, message: usualWeekAlert(home.actor, 'Changed', v) });
+          return { ok: true, id: v.id };
+        }
+        const [row] = await tx`insert into rock_slots (rock_id, person, weekday, time, minutes, title)
+          values (${rock.id}, ${v.person}, ${v.weekday}, ${v.time}, ${v.minutes}, ${v.title}) returning id`;
+        await tx`insert into rock_instances (rock_id, person, week, day, time, minutes, title, slot_id, updated_by)
+          select ${rock.id}, ${v.person}, w.week, w.week + ${v.weekday - 1}::int, ${v.time}, ${v.minutes}, ${v.title}, ${row.id}, ${user}
+            from rock_weeks w where w.week >= ${thisWeek}::date and w.week + ${v.weekday - 1}::int > ${now.day}::date`;
+        alerts.push({ to: home.others, message: usualWeekAlert(home.actor, 'Added', v) });
         return { ok: true, id: row.id };
       }
 
@@ -154,7 +207,7 @@ export async function rockAction(sql, action, v, ctx) {
         if (v.status === 'missed' && counted(inst) && now.day <= addDays(inst.week, 6)) {
           const rule = (await loadRules(tx)).ruleFor(inst.rockId, inst.week);
           const before = (await listInstances(tx, inst.week, inst.week))
-            .filter((i) => i.rockId === inst.rockId && (i.person || null) === (inst.person || null) && (counted(i) || i.id === inst.id)).length;
+            .filter((i) => sameCount(rule, i, inst) && (counted(i) || i.id === inst.id)).length;
           if (before >= rule.minimum && before - 1 < rule.minimum) {
             const home = await household(tx, user);
             alerts.push({ to: home.everyone, message: makeupAlert({
@@ -167,6 +220,20 @@ export async function rockAction(sql, action, v, ctx) {
       // Done and missed are history; only something still planned can go
       // elsewhere or go away.
       if (inst.status !== 'scheduled') return refuse('that one is already checked in');
+
+      if (action === 'rockCover') {
+        const [rock] = await tx`select name, counted from rocks where id = ${inst.rockId}`;
+        if (rock.counted !== 'shared') return refuse(rock.name + ' is ' + (inst.person ? 'theirs alone' : 'not a shared rock'));
+        if ((inst.person || null) === v.person) return { ok: true };
+        // Taking it on is like moving it into your own day: it cannot land
+        // on something you already have.
+        const problem = slotProblem({ ...inst, person: v.person }, inst.day, inst.time, await listInstances(tx, inst.week, inst.week), { now });
+        if (problem) return refuse(problem);
+        await tx`update rock_instances set person = ${v.person}, updated_by = ${user}, updated_at = now() where id = ${inst.id}`;
+        const home = await household(tx, user);
+        alerts.push({ to: home.others, message: coverAlert(home.actor, inst, v.person ? home.nameOf(v.person) : '') });
+        return { ok: true };
+      }
 
       if (action === 'rockMove') {
         const problem = slotProblem(inst, v.day, v.time, await listInstances(tx, inst.week, inst.week), { now });

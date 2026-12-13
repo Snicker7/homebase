@@ -3,7 +3,7 @@
 // allowed is not decided here: that needs the week, and lives in rocks.js.
 import { daysInMonth, weekday } from './recur.js';
 
-export const ROCK_ACTIONS = ['rockWeek', 'rockCheckIn', 'rockMove', 'rockDelete', 'rockAdd'];
+export const ROCK_ACTIONS = ['rockWeek', 'rockCheckIn', 'rockMove', 'rockDelete', 'rockAdd', 'rockCover', 'slotSave', 'slotDelete'];
 
 // A weekly event over a daily rock, eight weeks deep, is 56 decisions; nobody
 // sends more than that by hand.
@@ -33,6 +33,15 @@ export function validateWeek(p) {
 export function validateInstanceId(p) {
   const id = String(p.id || '').trim();
   return id ? { id } : { error: 'rock required' };
+}
+
+/** Who a shared rock is for: one of you, or null for both. */
+export function validateCover(p) {
+  const v = validateInstanceId(p);
+  if (v.error) return v;
+  const w = validateWho(p.person);
+  if (w.error) return { error: w.error };
+  return { id: v.id, person: w.who };
 }
 
 export function validateCheckIn(p) {
@@ -82,4 +91,32 @@ export function validateResolutions(raw) {
     out.push({ id, day: s.day, time: s.time });
   }
   return { resolutions: out };
+}
+
+const MAX_SLOT_TITLE = 200;
+
+/** One line of the usual week: a rock on a weekday at a time, for one of you or both. */
+export function validateSlot(p) {
+  const rockId = String(p.rockId || '').trim();
+  if (!rockId) return { error: 'pick a rock' };
+  const w = validateWho(p.person);
+  if (w.error) return { error: w.error };
+  const weekday = Number(p.weekday);
+  if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return { error: 'pick a day of the week' };
+  const time = String(p.time || '').trim().slice(0, 5);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { error: 'time must be HH:MM' };
+  const minutes = Number(p.minutes);
+  if (!Number.isInteger(minutes) || minutes < 1) return { error: 'how long it lasts must be a number of minutes' };
+  if (+time.slice(0, 2) * 60 + +time.slice(3, 5) + minutes > 1440) return { error: 'it has to end by midnight' };
+  const title = String(p.title || '').trim();
+  if (!title) return { error: 'it needs a name' };
+  if (title.length > MAX_SLOT_TITLE) return { error: 'the name must be ' + MAX_SLOT_TITLE + ' characters or fewer' };
+  const id = p.id == null || p.id === '' ? null : Number(p.id);
+  if (id !== null && (!Number.isInteger(id) || id < 1)) return { error: 'unknown slot' };
+  return { id, rockId, person: w.who, weekday, time, minutes, title };
+}
+
+export function validateSlotId(p) {
+  const id = Number(p.id);
+  return Number.isInteger(id) && id >= 1 ? { id } : { error: 'unknown slot' };
 }
