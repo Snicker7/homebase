@@ -12,6 +12,8 @@ export function readEnv() {
     dbUrl: get('SUPABASE_DB_URL'),
     supabaseUrl: get('SUPABASE_URL'),
     anonKey: get('SUPABASE_ANON_KEY'),
+    // Empty default: only the backup uses it, to reach its private bucket.
+    serviceKey: get('SUPABASE_SERVICE_ROLE_KEY', ''),
     checkupSecret: get('CHECKUP_SECRET'),
     dispatchSecret: get('DISPATCH_SECRET'),
     resendKey: get('RESEND_API_KEY'),

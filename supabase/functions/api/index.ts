@@ -15,6 +15,7 @@ import { saveSubscription, deleteSubscription, sendPush, sendAlerts, vapidReady 
 import { RULE_ACTIONS, validateRulePropose, validateDecide, validateProposalId, validatePausePropose } from '../_shared/ruleactions.js';
 import { ruleAction } from '../_shared/ruledb.js';
 import { tzDate, tzNow } from '../_shared/clock.js';
+import { listBackups, runBackup, backupLink } from '../_shared/backup.js';
 import { ROCK_ACTIONS, validateWeek, validateCheckIn, validateMove, validateAdd, validateInstanceId, validateResolutions } from '../_shared/rockactions.js';
 import { rockAction, saveEventChecked, saveOccurrenceChecked } from '../_shared/rockdb.js';
 
@@ -230,6 +231,20 @@ Deno.serve(async (req) => {
       if (out.failures.length) return json({ ok: false, error: out.failures[0], sent: out.sent }, 200, cors);
       if (!out.sent) return json({ ok: false, error: 'no phone has notifications on' + (out.gone ? ' — this one had lapsed, so switch it on again' : '') }, 200, cors);
       return json({ ok: true, sent: out.sent, label }, 200, cors);
+    } catch (e) {
+      return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
+    }
+  }
+
+  // Backups: the list, a one-minute download link, and one taken now. Any
+  // member may; a backup holds nothing a member cannot already read.
+  if (['backupList', 'backupLink', 'backupNow'].includes(String(p.action))) {
+    if (!env.serviceKey) return json({ ok: false, error: 'Backups are not set up on the server.' }, 200, cors);
+    const store = { supabaseUrl: env.supabaseUrl, serviceKey: env.serviceKey };
+    try {
+      if (p.action === 'backupNow') return json({ ok: true, backup: await runBackup(sql, store, tzDate(new Date())) }, 200, cors);
+      if (p.action === 'backupLink') return json({ ok: true, path: await backupLink(store, String(p.name || '')) }, 200, cors);
+      return json({ ok: true, backups: await listBackups(store) }, 200, cors);
     } catch (e) {
       return json({ ok: false, error: (e as Error)?.message || String(e) }, 500, cors);
     }

@@ -46,6 +46,7 @@
             <a id="navAccounts" class="link-btn" href="#/accounts">Banks</a>
             <button id="manageBtn" class="link-btn" type="button">Categories</button>
             <a id="navNotify" class="link-btn" href="#/notifications">Notifications</a>
+            <a id="navBackups" class="link-btn" href="#/backups">Backups</a>
             <button id="logoutBtn" class="link-btn" type="button">Log out</button>
           </div>
         </details>
@@ -284,6 +285,15 @@
         <p id="bankMsg" class="muted" hidden></p>
       </section>
 
+      <!-- BACKUPS: the weekly copies, each one a download -->
+      <section id="backupView" class="card" hidden>
+        <h2>Backups</h2>
+        <p id="backupMsg" class="muted" hidden></p>
+        <ul id="backupList" class="backup-list"></ul>
+        <button id="backupNow" type="button" class="ghost">Back up now</button>
+        <p class="hint">Homebase saves a copy of everything once a week and keeps the last twelve. They are stored with Homebase's own data, so download one now and then and keep it somewhere else. Bank connections are not in a backup; after a restore each bank is linked again.</p>
+      </section>
+
       <!-- NOTIFICATIONS: push on this phone -->
       <section id="notifyView" class="card" hidden>
         <h2>Notifications</h2>
@@ -295,7 +305,7 @@
         <button id="notifyTest" type="button" class="ghost" hidden>Send a test</button>
         <p id="notifyMsg" class="muted" hidden></p>
         <p id="notifyNote" class="muted" hidden></p>
-        <p class="hint">Each phone is switched on by itself. Homebase sends the morning agenda, habit reminders and check-ups, the day's chores, a reminder 15 minutes before each rock, the 8:30 PM roundup, Sunday planning, and a note when the other one moves a rock or proposes a change. With no phone switched on, the agenda, habits and chores come by email instead.</p>
+        <p class="hint">Each phone is switched on by itself. Homebase sends the morning agenda, habit reminders and check-ups, the day's chores, a reminder 15 minutes before each rock and an hour before each event, tomorrow's events at 6 PM, the 8:30 PM roundup, Sunday planning, and a note when the other one moves a rock or proposes a change. With no phone switched on, the agenda, habits and chores come by email instead.</p>
       </section>
 
       <!-- BUDGET: this month against the trailing average, and history -->
