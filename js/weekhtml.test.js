@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, dayOptions, sheetHtml, addSheetHtml, conflictsHtml, proposalsHtml, pausedHtml, rulesHtml } from './weekhtml.js';
+import { weekTitle, dayHeading, dayOptions, sheetHtml, addSheetHtml, conflictsHtml, proposalsHtml, pausedHtml, rulesHtml } from './weekhtml.js';
 
 const SIERRA = 'sierra@x.com';
 const names = { [SIERRA]: 'Sierra', 'sam@x.com': 'Sam' };
@@ -20,40 +20,6 @@ test('dayHeading marks today', () => {
   assert.strictEqual(dayHeading('2026-12-20', '2026-12-14'), 'Sun 20');
 });
 
-const counts = [
-  { rockId: 'dinners', name: 'Dinners at home', emoji: '🍽️', person: null, count: 7, missed: 0, minimum: 5, target: 7, below: false, needsMakeup: false },
-  { rockId: 'workouts', name: 'Workouts', emoji: '💪', person: SIERRA, count: 3, missed: 1, minimum: 4, target: 6, below: true, needsMakeup: true },
-  { rockId: 'date-night', name: 'Date night', emoji: '', person: null, count: 1, missed: 0, minimum: 1, target: 1, below: false, needsMakeup: false },
-];
-
-test('countersHtml shows each count against its minimum and target, and flags a shortfall', () => {
-  const html = countersHtml(counts, names);
-  assert.match(html, /Dinners at home<\/span><b class="num">7<\/b><span class="muted">min 5 · target 7/);
-  assert.match(html, /class="rock-count below">.*Workouts · Sierra<\/span><b class="num">3<\/b>/s);
-  assert.match(html, /Date night<\/span><b class="num">1<\/b><span class="muted">of 1/);
-  assert.strictEqual(html.split('rock-count below').length - 1, 1);
-  assert.strictEqual(countersHtml([], names), '');
-});
-
-test('makeupHtml prompts only for a rock a miss took below minimum', () => {
-  const html = makeupHtml(counts, names, true);
-  assert.match(html, /Workouts · Sierra is at 3, below the minimum of 4\./);
-  assert.match(html, /data-makeup="workouts" data-person="sierra@x\.com"/);
-  assert.strictEqual(html.split('rock-makeup').length - 1, 1);
-  assert.doesNotMatch(makeupHtml(counts, names, false), /<button/, 'a past week has nowhere to add one');
-});
-
-test('rockRowHtml marks a rock and says where it stands', () => {
-  assert.match(rockRowHtml(workout, before, names), /data-rock="w1".*7:30 – 8:15 AM.*◆.*Home workout<\/span> · Sierra/s);
-  assert.doesNotMatch(rockRowHtml(workout, before, names), /rock-status/);
-  assert.match(rockRowHtml(workout, after, names), /needs check-in/);
-  assert.match(rockRowHtml({ ...workout, status: 'done' }, after, names), /rock-status">done/);
-  assert.match(rockRowHtml({ ...workout, status: 'missed' }, after, names), /class="cal-item rock missed"/);
-});
-
-test('rockRowHtml escapes a title', () => {
-  assert.doesNotMatch(rockRowHtml({ ...workout, title: '<b>x</b>' }, before, names), /<b>x<\/b>/);
-});
 
 test('dayOptions offers today through Sunday of that week', () => {
   assert.deepStrictEqual(dayOptions(WEEK, '2026-12-18').map((o) => o.value), ['2026-12-18', '2026-12-19', '2026-12-20']);
@@ -132,12 +98,6 @@ const rocksList = [
 ];
 const proposed = { id: RID, rockId: 'workouts', minimum: 3, target: 6, status: 'proposed', proposedBy: SIERRA, effectiveWeek: null };
 const pauseAsk = { id: PID, week: '2026-12-21', reason: 'Flying to <Ohio>', status: 'proposed', proposedBy: SIERRA, decidedBy: null };
-
-test('a paused counter says so in place of its minimum', () => {
-  const html = countersHtml([{ ...counts[1], paused: true, below: false }], names);
-  assert.match(html, /<span class="muted">paused<\/span>/);
-  assert.doesNotMatch(html, /below/);
-});
 
 test('proposalsHtml shows only what the other parent is waiting on me for', () => {
   const mine = proposalsHtml([proposed], [pauseAsk], { me: SAM, names, rocks: rocksList });

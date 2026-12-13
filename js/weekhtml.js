@@ -3,7 +3,7 @@
 // only says them on screen.
 import { esc } from './util.js';
 import { addDays, weekday, timeLabel } from '../supabase/functions/_shared/recur.js';
-import { needsCheckIn, checkInOpen, hasEnded, weekTitle } from '../supabase/functions/_shared/rocks.js';
+import { checkInOpen, hasEnded, weekTitle } from '../supabase/functions/_shared/rocks.js';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export { weekTitle };
@@ -13,40 +13,6 @@ export const dayHeading = (day, today) =>
 
 /** names maps an email to a first name; null is both and says nothing. */
 const forWho = (person, names) => (person ? ' · ' + esc(names[person] || person) : '');
-
-/** One tile per rock, or per person for a rock each of them has. */
-export function countersHtml(counts, names) {
-  if (!counts.length) return '';
-  return '<div class="rock-counts">' + counts.map((c) =>
-    '<div class="rock-count' + (c.below ? ' below' : '') + '">' +
-      '<span class="rock-count-name">' + esc((c.emoji ? c.emoji + ' ' : '') + c.name) + forWho(c.person, names) + '</span>' +
-      '<b class="num">' + c.count + '</b>' +
-      '<span class="muted">' + (c.paused ? 'paused' : c.minimum === c.target ? 'of ' + c.target : 'min ' + c.minimum + ' · target ' + c.target) + '</span>' +
-    '</div>').join('') + '</div>';
-}
-
-/** Rule 10: a rock a miss has taken below its minimum asks for a make-up. */
-export function makeupHtml(counts, names, canAdd) {
-  return counts.filter((c) => c.needsMakeup).map((c) =>
-    '<div class="rock-makeup"><span>' + esc(c.name) + forWho(c.person, names) + ' is at ' + c.count +
-    ', below the minimum of ' + c.minimum + '.</span>' +
-    (canAdd ? '<button type="button" class="ok-ghost" data-makeup="' + esc(c.rockId) + '" data-person="' + esc(c.person || '') + '">Add a make-up</button>' : '') +
-    '</div>').join('');
-}
-
-const STATUS = { done: 'done', missed: 'missed' };
-
-/** A rock on a day. now is { day, minute }. */
-export function rockRowHtml(inst, now, names) {
-  const waiting = needsCheckIn(inst, now);
-  const label = STATUS[inst.status] || (waiting ? 'needs check-in' : '');
-  return '<div class="cal-item rock' + (inst.status === 'missed' ? ' missed' : '') + (inst.status === 'done' ? ' done' : '') + (waiting ? ' waiting-on' : '') +
-    '" data-rock="' + esc(inst.id) + '">' +
-    '<span class="cal-when">' + esc(timeLabel(inst.time, inst.minutes)) + '</span>' +
-    '<span class="cal-what"><span class="rock-mark" aria-label="Rock">◆</span> <span class="cal-title-text">' + esc(inst.title) + '</span>' + forWho(inst.person, names) + '</span>' +
-    (label ? '<span class="rock-status">' + label + '</span>' : '') +
-    '</div>';
-}
 
 /** The days a rock may still move to: today on, inside its week. */
 export function dayOptions(week, today) {
@@ -61,6 +27,15 @@ export function dayOptions(week, today) {
 const daySelect = (name, week, today, picked) =>
   '<select name="' + name + '">' + dayOptions(week, today).map((o) =>
     '<option value="' + o.value + '"' + (o.value === picked ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '</select>';
+
+/** The same days as chips: one tap each, and all of them visible, where a select hides six. */
+const dayChips = (week, today, picked) => {
+  const days = dayOptions(week, today);
+  const on = days.some((o) => o.value === picked) ? picked : (days[0] || {}).value;
+  return '<div class="day-chips" role="radiogroup" aria-label="Day">' + days.map((o) =>
+    '<label class="day-chip"><input type="radio" name="day" value="' + o.value + '"' + (o.value === on ? ' checked' : '') + ' required />' +
+    '<span>' + esc(o.label.replace(' · today', '')) + (o.value === today ? '<small>today</small>' : '') + '</span></label>').join('') + '</div>';
+};
 
 const timeInput = (name, value) => '<input type="time" name="' + name + '" step="900" value="' + esc(value) + '" required />';
 
@@ -79,36 +54,36 @@ export function sheetHtml(inst, ctx) {
     (inst.status !== 'scheduled' ? ' · ' + inst.status : '') + '</p>';
   let body = '';
   if (ended && open) {
-    body += '<div class="row">' +
+    body += '<div class="row sheet-main">' +
       '<button type="button" class="ok" data-checkin="done">Done</button>' +
-      '<button type="button" class="ghost" data-checkin="missed">Missed</button></div>';
+      '<button type="button" class="danger" data-checkin="missed">Missed</button></div>';
   } else if (ended) {
     body += '<p class="muted">This week is closed.</p>';
   }
   if (inst.status === 'scheduled') {
     const days = dayOptions(inst.week, now.day);
     if (days.length) {
-      body += '<form class="rock-move row" data-move>' +
+      body += '<form class="rock-move" data-move>' +
         '<span class="field-label">' + (ended ? 'Didn\'t happen yet? Move it' : 'Move it') + '</span>' +
-        daySelect('day', inst.week, now.day, inst.day >= now.day ? inst.day : now.day) + timeInput('time', inst.time) +
-        '<button type="submit" class="ghost">Move</button></form>';
+        dayChips(inst.week, now.day, inst.day) +
+        '<div class="row">' + timeInput('time', inst.time) + '<button type="submit" class="ghost">Move</button></div></form>';
     }
     body += ctx.canDelete
-      ? '<button type="button" class="danger" data-delete>Delete</button>'
+      ? '<button type="button" class="link-btn sheet-delete" data-delete>Delete this one</button>'
       : '<p class="rock-min">' + esc(rock.name) + ' is at its minimum of ' + rock.minimum + ' this week. Move it instead.</p>';
   }
-  return head + body + '<p class="cal-error" data-sheet-error hidden></p>' +
-    '<button type="button" class="link-btn" data-close>Close</button>';
+  return '<button type="button" class="sheet-x" data-close aria-label="Close">×</button>' + head + body +
+    '<p class="cal-error" data-sheet-error hidden></p>';
 }
 
 /** The make-up form: a day and a time for one more of a rock. */
 export function addSheetHtml(rock, person, week, ctx) {
-  return '<h3><span class="rock-mark">◆</span> Add ' + esc(rock.name) + forWho(person, ctx.names) + '</h3>' +
-    '<form class="rock-move row" data-add="' + esc(rock.id) + '" data-person="' + esc(person || '') + '">' +
-    daySelect('day', week, ctx.now.day, ctx.now.day) + timeInput('time', '12:00') +
-    '<button type="submit">Add</button></form>' +
-    '<p class="cal-error" data-sheet-error hidden></p>' +
-    '<button type="button" class="link-btn" data-close>Close</button>';
+  return '<button type="button" class="sheet-x" data-close aria-label="Close">×</button>' +
+    '<h3><span class="rock-mark">◆</span> Add ' + esc(rock.name) + forWho(person, ctx.names) + '</h3>' +
+    '<form class="rock-move" data-add="' + esc(rock.id) + '" data-person="' + esc(person || '') + '">' +
+    dayChips(week, ctx.now.day, ctx.now.day) +
+    '<div class="row">' + timeInput('time', '12:00') + '<button type="submit" class="ok">Add</button></div></form>' +
+    '<p class="cal-error" data-sheet-error hidden></p>';
 }
 
 /**

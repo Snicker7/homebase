@@ -1,12 +1,14 @@
-// The Week tab: every rock and every event for one Monday-to-Sunday, the
-// counters that say where each rock stands, and the sheet a rock opens. The
-// rules are in rocks.js and the HTML in weekhtml.js; this file reads, wires
-// and asks the api function to write.
+// Rocks in the browser: one week's instances and the rules they run under,
+// the Rocks tab that keeps the record, and the sheet a rock opens. The rules
+// are in rocks.js and the HTML in weekhtml.js and dayhtml.js; this file
+// reads, wires and asks the api function to write.
 import { sb, api, getSession } from './api.js';
 import { $, esc, denverToday } from './util.js';
 import { addDays } from '../supabase/functions/_shared/recur.js';
-import { weekStart, rockCounts, canDelete, rulesForWeek } from '../supabase/functions/_shared/rocks.js';
-import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, sheetHtml, addSheetHtml, proposalsHtml, pausedHtml } from './weekhtml.js';
+import { weekStart, rockCounts, canDelete, rulesForWeek, needsCheckIn } from '../supabase/functions/_shared/rocks.js';
+import { weekTitle, sheetHtml, addSheetHtml, proposalsHtml, pausedHtml } from './weekhtml.js';
+import { recordHtml } from './dayhtml.js';
+import { registerSheet, openSheet, sheetClosed } from './sheet.js';
 
 // Denver's day and minutes past midnight, whatever zone the phone is in.
 export function denverNow() {
@@ -50,8 +52,7 @@ export async function loadProposals() {
 // rather than a second read.
 let STATE = null;
 
-/** Everything about one week's rocks. Deleted instances never reach the screen. */
-export async function loadWeek(week) {
+async function readWeek(week) {
   const [rocks, slots, generated, instances, names, asks] = await Promise.all([
     rows(sb.from('rocks').select('*').order('sort')),
     rows(sb.from('rock_slots').select('rock_id,person')),
@@ -76,48 +77,72 @@ export async function loadWeek(week) {
   return STATE;
 }
 
-/** A day's rows in reading order: all-day first, then by the clock, a rock ahead of an event at the same minute. */
-export function dayRowsHtml(day, st, events, itemRow, now) {
-  const list = st.instances.filter((i) => i.day === day).map((i) => ({ time: i.time, rock: 0, html: rockRowHtml(i, now, st.names) }))
-    .concat(events.filter((o) => o.day === day).map((o) => ({ time: o.time || '', rock: 1, html: itemRow(o) })));
-  list.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : a.rock - b.rock));
-  return list.map((r) => r.html).join('');
+/**
+ * Everything about one week's rocks. A week nobody has opened yet is copied
+ * from the usual week on first sight; the server refuses the past and
+ * anything too far ahead, and does nothing until a schedule exists.
+ */
+export async function loadWeek(week) {
+  let st = await readWeek(week);
+  if (!st.generated && week >= weekStart(denverToday()) && st.slots.length) {
+    const r = await api('rockWeek', { week });
+    if (r.ok && r.made) st = await readWeek(week);
+  }
+  return st;
 }
 
-/** cal: { loadWindow, itemRow } from calendar.js, which owns events. */
-export async function renderWeek(body, arg, cal) {
-  const today = denverToday();
-  const thisWeek = weekStart(today);
+/** A day's rocks as the entries dayhtml.js draws. now is { day, minute }. */
+export const rockEntries = (st, day, now) => st.instances.filter((i) => i.day === day).map((i) => ({
+  kind: 'rock', time: i.time, minutes: i.minutes, person: i.person || null, title: i.title,
+  attrs: 'data-rock="' + esc(i.id) + '"',
+  state: i.status === 'done' ? 'done' : i.status === 'missed' ? 'missed' : needsCheckIn(i, now) ? 'ask' : '',
+}));
+
+/** Which days of the week want attention: a check-in waiting, or a miss. */
+export function dayMarks(st, now) {
+  const marks = {};
+  for (const i of st.instances) {
+    if (needsCheckIn(i, now)) marks[i.day] = 'ask';
+    else if (i.status === 'missed' && !marks[i.day]) marks[i.day] = 'missed';
+  }
+  return marks;
+}
+
+/**
+ * What is waiting on the person looking, and whether the week is paused. The
+ * Rocks tab shows it in full, with the buttons; the day and the week get one
+ * line each that leads there, because they are for reading the calendar.
+ */
+export function noticesHtml(st, full) {
+  const thisWeek = weekStart(denverToday());
+  const pauses = st.asks.pauses.filter((p) => p.week >= thisWeek);
+  if (full) return proposalsHtml(st.asks.changes, pauses, { me: st.asks.me, names: st.names, rocks: st.allRocks }) + pausedHtml(st.pause);
+  const mine = st.asks.changes.concat(pauses).filter((x) => x.status === 'proposed' && x.proposedBy !== st.asks.me);
+  const from = mine.length ? st.names[mine[0].proposedBy] || 'Someone' : '';
+  return (mine.length
+    ? '<a class="day-note ask" href="#/calendar/rocks/' + st.week + '">' + esc(from) + (mine.length === 1 ? ' proposes a change' : ' proposes ' + mine.length + ' changes') + '. Review</a>'
+    : '') +
+    (st.pause ? '<p class="muted day-note"><b>Paused week</b>' + (st.pause.reason ? ' · ' + esc(st.pause.reason) : '') + '</p>' : '');
+}
+
+/** The Rocks tab: where each rock stands this week. Returns the week shown. */
+export async function renderRocks(body, arg) {
+  const thisWeek = weekStart(denverToday());
   const week = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? weekStart(arg) : thisWeek;
   $('calTitle').textContent = weekTitle(week);
   $('calPrev').hidden = false; $('calNext').hidden = false;
-  $('calPrev').onclick = () => { location.hash = '#/calendar/week/' + addDays(week, -7); };
-  $('calNext').onclick = () => { location.hash = '#/calendar/week/' + addDays(week, 7); };
-
-  let [st, win] = await Promise.all([loadWeek(week), cal.loadWindow(week, addDays(week, 6))]);
-  // A week nobody has opened yet is copied from the usual week on first sight.
-  // The server refuses the past and anything too far ahead, and does nothing
-  // until a schedule exists.
-  if (!st.generated && week >= thisWeek && st.slots.length) {
-    const r = await api('rockWeek', { week });
-    if (r.ok && r.made) st = await loadWeek(week);
-  }
-  const now = denverNow();
-  const counts = st.generated || st.instances.length ? rockCounts(st.rocks, st.slots, st.instances) : [];
+  $('calPrev').onclick = () => { location.hash = '#/calendar/rocks/' + addDays(week, -7); };
+  $('calNext').onclick = () => { location.hash = '#/calendar/rocks/' + addDays(week, 7); };
+  const st = await loadWeek(week);
+  const counts = (st.generated || st.instances.length ? rockCounts(st.rocks, st.slots, st.instances) : []).map((c) => ({
+    ...c,
+    done: st.instances.filter((i) => i.rockId === c.rockId && (i.person || null) === c.person && i.status === 'done').length,
+  }));
   const canAdd = week === thisWeek || week === addDays(thisWeek, 7);
-  let days = '';
-  for (let n = 0; n < 7; n++) {
-    const day = addDays(week, n);
-    const inner = dayRowsHtml(day, st, win.items, cal.itemRow, now);
-    days += '<section class="agenda-day' + (day === today ? ' is-today' : '') + '"><h3>' + esc(dayHeading(day, today)) + '</h3>' +
-      (inner || '<p class="muted week-empty">Nothing planned.</p>') + '</section>';
-  }
-  body.innerHTML =
-    proposalsHtml(st.asks.changes, st.asks.pauses.filter((p) => p.week >= thisWeek), { me: st.asks.me, names: st.names, rocks: st.allRocks }) +
-    pausedHtml(st.pause) +
-    countersHtml(counts, st.names) + makeupHtml(counts, st.names, canAdd) +
-    '<p class="rules-link"><a href="#/calendar/rules" class="link-btn">Rules and pauses</a></p>' +
-    '<div class="agenda">' + days + '</div>';
+  body.innerHTML = noticesHtml(st, true) + recordHtml(counts, st.names, canAdd) +
+    '<p class="rules-link"><a href="#/calendar/week/' + week + '" class="link-btn">See this week</a>' +
+    '<a href="#/calendar/rules" class="link-btn">Rules and pauses</a></p>';
+  return week;
 }
 
 /* ── the sheet ───────────────────────────────────────────────────────────── */
@@ -129,10 +154,15 @@ let open = null; // { id } for a rock, { rockId, person } for a make-up
 
 function showSheet(html) {
   $('rockSheet').innerHTML = html;
-  $('rockSheet').hidden = false;
-  $('rockSheet').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  openSheet($('rockSheet'));
 }
-export function closeSheet() { $('rockSheet').hidden = true; $('rockSheet').innerHTML = ''; open = null; }
+export function closeSheet() {
+  $('rockSheet').hidden = true;
+  $('rockSheet').innerHTML = '';
+  open = null;
+  sheetClosed();
+}
+registerSheet($('rockSheet'), closeSheet);
 
 function sheetError(message) {
   const el = $('rockSheet').querySelector('[data-sheet-error]');
@@ -162,7 +192,6 @@ $('calBody').addEventListener('click', (ev) => {
     const rock = STATE.rocks.find((r) => r.id === makeup.dataset.makeup);
     const person = makeup.dataset.person || null;
     open = { rockId: rock.id, person };
-    // The make-up goes in the week on screen, or this week if that one is next week's.
     showSheet(addSheetHtml(rock, person, STATE.week, { now: denverNow(), names: STATE.names }));
   }
 });

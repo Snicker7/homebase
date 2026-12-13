@@ -1,19 +1,23 @@
-// The family calendar. Week is the default: it is where the rocks are, and
-// the routine around them. Agenda lists what is coming without the routine;
-// month is the overview; tapping a day opens it. Every view renders the same
-// sorted occurrence list, so a change to the data layer cannot make two views
-// disagree.
+// The family calendar. It opens on today: the day, in two lanes when each
+// parent has things of their own, with the week across the top to pick
+// another. Week is seven days without the routine, Month the overview, Rocks
+// the record. Every view renders the same sorted occurrence list, so a change
+// to the data layer cannot make two views disagree.
 import { sb, api } from './api.js';
 import { $, esc, denverToday } from './util.js';
 import { expandAll, officeOccurrence, sortOccurrences, addDays, weekday, timeLabel, fetchWindow, PAD_DAYS } from '../supabase/functions/_shared/recur.js';
-import { monthMatrix, monthBounds, monthTitle, shiftMonth, groupByDay, dayLabel, WEEKDAY_INITIALS } from './calgrid.js';
+import { monthMatrix, monthBounds, monthTitle, shiftMonth, dayLabel, WEEKDAY_INITIALS } from './calgrid.js';
 import { weekStart } from '../supabase/functions/_shared/rocks.js';
-import { renderWeek, loadWeek, loadNames, dayRowsHtml, denverNow, onRockChange, closeSheet } from './week.js';
-import { conflictsHtml } from './weekhtml.js';
+import { renderRocks, loadWeek, loadNames, rockEntries, dayMarks, noticesHtml, denverNow, onRockChange, closeSheet } from './week.js';
+import { conflictsHtml, weekTitle } from './weekhtml.js';
+import { dayHtml, weekListHtml, weekStripHtml, dayTitle } from './dayhtml.js';
+import { registerSheet, openSheet, sheetClosed } from './sheet.js';
 import { renderRules, onRulesChange } from './rules.js';
 
-const AGENDA_DAYS = 42;
 let CATS = {};
+// The day the calendar is looking at. Switching tabs keeps it: Week shows
+// the week it is in, Month its month, and a new event starts on it.
+let FOCUS = denverToday();
 // email → first name, for the Who picker and the rocks an event runs into.
 let NAMES = {};
 
@@ -71,28 +75,45 @@ async function loadWindow(from, to) {
 }
 
 const color = (id) => (CATS[id] && CATS[id].color) || '#8d9bb5';
-// A quiet category (the daily routine) belongs to the week and day views; in
-// the agenda and the month grid it would bury everything else.
-const loud = (items) => items.filter((o) => !(CATS[o.categoryId] && CATS[o.categoryId].quiet));
+// A quiet category (the daily routine) belongs to the day; in the week list
+// and the month grid it would bury everything else.
+const quiet = (o) => !!(CATS[o.categoryId] && CATS[o.categoryId].quiet);
+const loud = (items) => items.filter((o) => !quiet(o));
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+const VIEWS = ['day', 'week', 'month', 'rocks', 'rules'];
 
-export async function renderCalendar(view, arg) {
+export async function renderCalendar(asked, arg) {
+  // An old link to the agenda lands on the week, which took over its job.
+  const view = VIEWS.includes(asked) ? asked : asked === 'agenda' ? 'week' : 'day';
   const body = $('calBody');
-  $('calTabWeek').className = view === 'week' ? 'seg-on' : 'ghost';
-  $('calTabAgenda').className = view === 'agenda' ? 'seg-on' : 'ghost';
-  $('calTabMonth').className = view === 'month' ? 'seg-on' : 'ghost';
+  for (const [id, v] of [['calTabDay', 'day'], ['calTabWeek', 'week'], ['calTabMonth', 'month'], ['calTabRocks', 'rocks']]) {
+    $(id).className = view === v ? 'seg-on' : 'ghost';
+  }
   closeSheet();
+  closeEditor();
+  $('calMenu').open = false;
+  $('calStrip').hidden = view !== 'day';
+  $('calAdd').hidden = view === 'rocks' || view === 'rules';
   body.innerHTML = '<p class="muted">Loading…</p>';
   try {
     [, NAMES] = await Promise.all([loadCategories(), loadNames()]);
     renderCatList();
-    if (view === 'month') await renderMonth(body, arg || denverToday().slice(0, 7));
-    else if (view === 'day') await renderDay(body, arg || denverToday());
-    else if (view === 'agenda') await renderAgenda(body);
+    if (view === 'month') await renderMonth(body, /^\d{4}-\d{2}$/.test(arg || '') ? arg : FOCUS.slice(0, 7));
+    else if (view === 'week') await renderWeekList(body, isDay(arg) ? arg : FOCUS);
+    else if (view === 'rocks') keepFocusIn(await renderRocks(body, isDay(arg) ? arg : FOCUS));
     else if (view === 'rules') await renderRules(body);
-    else await renderWeek(body, arg, { loadWindow, itemRow });
+    else await renderDay(body, isDay(arg) ? arg : denverToday());
   } catch (err) {
     body.innerHTML = '<p class="cal-error">' + esc(err.message) + '</p>';
   }
+}
+
+// Stepping to another week moves the day in view with it: to today when the
+// week is this one, to its Monday otherwise.
+function keepFocusIn(week) {
+  if (weekStart(FOCUS) === week) return;
+  const today = denverToday();
+  FOCUS = weekStart(today) === week ? today : week;
 }
 
 function officeAge(rows) {
@@ -104,19 +125,36 @@ function officeAge(rows) {
   el.textContent = 'Office items synced ' + (mins < 2 ? 'just now' : mins < 60 ? mins + ' minutes ago' : Math.round(mins / 60) + ' hours ago') + '.';
 }
 
-async function renderAgenda(body) {
+/** An occurrence as the entry dayhtml.js draws. */
+function eventEntry(o) {
+  return {
+    kind: 'event', time: o.time ? String(o.time).slice(0, 5) : '', minutes: o.minutes, person: o.who || null,
+    title: o.title, sub: o.business || '', color: color(o.categoryId),
+    state: o.done ? 'done' : o.waitsOnClient ? 'waiting' : '',
+    // Office items are edited in the office; family events open the editor.
+    href: o.readOnly && o.url ? o.url : '',
+    attrs: 'data-event="' + esc(o.eventId) + '" data-day="' + esc(o.seriesDay) + '"',
+  };
+}
+
+async function renderWeekList(body, anyDay) {
   const today = denverToday();
-  const to = addDays(today, AGENDA_DAYS);
-  const { items, office } = await loadWindow(today, to);
+  const week = weekStart(anyDay);
+  keepFocusIn(week);
+  const [{ items, office }, st] = await Promise.all([loadWindow(week, addDays(week, 6)), loadWeek(week)]);
   officeAge(office);
-  $('calTitle').textContent = 'Next six weeks';
-  $('calPrev').hidden = true; $('calNext').hidden = true;
-  const groups = groupByDay(loud(items));
-  body.innerHTML = groups.length
-    ? '<div class="agenda">' + groups.map((g) =>
-        '<section class="agenda-day"><h3>' + esc(dayLabel(g.day, today)) + '</h3>' +
-        g.items.map(itemRow).join('') + '</section>').join('') + '</div>'
-    : '<p class="muted">Nothing in the next six weeks.</p>';
+  $('calTitle').textContent = weekTitle(week);
+  $('calPrev').hidden = false; $('calNext').hidden = false;
+  $('calPrev').onclick = () => { location.hash = '#/calendar/week/' + addDays(week, -7); };
+  $('calNext').onclick = () => { location.hash = '#/calendar/week/' + addDays(week, 7); };
+  const now = denverNow();
+  const days = [];
+  for (let n = 0; n < 7; n++) {
+    const day = addDays(week, n);
+    const mine = items.filter((o) => o.day === day);
+    days.push({ day, entries: rockEntries(st, day, now).concat(loud(mine).map(eventEntry)), quiet: mine.filter(quiet).length });
+  }
+  body.innerHTML = noticesHtml(st, false) + weekListHtml(days, { names: NAMES, today });
 }
 
 async function renderMonth(body, ym) {
@@ -151,38 +189,35 @@ async function renderMonth(body, ym) {
 
 async function renderDay(body, day) {
   const today = denverToday();
-  const [{ items, office }, st] = await Promise.all([loadWindow(day, day), loadWeek(weekStart(day))]);
+  const week = weekStart(day);
+  FOCUS = day;
+  const [{ items, office }, st] = await Promise.all([loadWindow(day, day), loadWeek(week)]);
   officeAge(office);
-  $('calTitle').textContent = dayLabel(day, today);
+  $('calTitle').textContent = dayTitle(day);
   $('calPrev').hidden = false; $('calNext').hidden = false;
-  $('calPrev').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, -1); };
-  $('calNext').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, 1); };
-  // A day shows its rocks too: it is the week view with six days folded away.
-  const inner = dayRowsHtml(day, st, items, itemRow, denverNow());
-  body.innerHTML = inner
-    ? '<div class="agenda"><section class="agenda-day">' + inner + '</section></div>'
-    : '<p class="muted">Nothing on this day.</p>';
+  // The strip picks the day; the arrows turn the week under it.
+  $('calPrev').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, -7); };
+  $('calNext').onclick = () => { location.hash = '#/calendar/day/' + addDays(day, 7); };
+  const now = denverNow();
+  $('calStrip').innerHTML = weekStripHtml(week, day, today, dayMarks(st, now));
+  const entries = rockEntries(st, day, now).concat(items.filter((o) => o.day === day).map(eventEntry));
+  body.innerHTML = noticesHtml(st, false) +
+    dayHtml(entries, { names: NAMES, people: Object.keys(NAMES), nowMinute: day === today ? now.minute : null });
 }
 
-function itemRow(o) {
-  const cls = 'cal-item' + (o.readOnly ? ' readonly' : '') + (o.done ? ' done' : '') + (o.waitsOnClient ? ' waiting' : '');
-  const inner =
-    '<span class="cal-when">' + esc(timeLabel(o.time, o.minutes)) + '</span>' +
-    '<span class="cal-what">' +
-    (o.business ? '<span class="cal-business">' + esc(o.business) + '</span>' : '') +
-    '<span class="cal-title-text">' + esc(o.title) + '</span>' +
-    // Two parents can each have an entry at the same hour; say whose this is.
-    (o.who && NAMES[o.who] ? '<span class="cal-who">' + esc(NAMES[o.who]) + '</span>' : '') + '</span>';
-  // Office items are edited in the office; family events open the editor.
-  return o.readOnly && o.url
-    ? '<a class="' + cls + '" style="--cat:' + esc(color(o.categoryId)) + '" href="' + esc(o.url) + '" target="_blank" rel="noopener">' + inner + '</a>'
-    : '<div class="' + cls + '" style="--cat:' + esc(color(o.categoryId)) + '" data-event="' + esc(o.eventId) + '" data-day="' + esc(o.seriesDay) + '">' + inner + '</div>';
-}
-
-$('calTabWeek').addEventListener('click', () => { location.hash = '#/calendar'; });
-$('calTabAgenda').addEventListener('click', () => { location.hash = '#/calendar/agenda'; });
-$('calTabMonth').addEventListener('click', () => { location.hash = '#/calendar/month'; });
-$('calToday').addEventListener('click', () => { location.hash = '#/calendar/day/' + denverToday(); });
+const go = (hash) => { location.hash = hash; };
+$('calTabDay').addEventListener('click', () => go(FOCUS === denverToday() ? '#/calendar' : '#/calendar/day/' + FOCUS));
+$('calTabWeek').addEventListener('click', () => go('#/calendar/week/' + weekStart(FOCUS)));
+$('calTabMonth').addEventListener('click', () => go('#/calendar/month/' + FOCUS.slice(0, 7)));
+$('calTabRocks').addEventListener('click', () => go('#/calendar/rocks/' + weekStart(FOCUS)));
+$('calToday').addEventListener('click', () => {
+  // Already there: the hash will not change, so draw it again by hand.
+  if (location.hash === '#/calendar') renderCalendar('day'); else go('#/calendar');
+});
+// A row is a div so it can hold two lines; give it a button's keys.
+$('calBody').addEventListener('keydown', (ev) => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.ent[role="button"]')) { ev.preventDefault(); ev.target.click(); }
+});
 
 /* ── the editor ───────────────────────────────────────────────────────────── */
 // What the open form is editing: a new event, a whole series, or one occurrence.
@@ -197,6 +232,11 @@ function openEditor(occurrence) {
   editing = e ? { id: e.eventId, seriesDay: e.seriesDay, title: series.title, scope: 'series' } : null;
   $('calFormError').hidden = true;
   showConflicts(null);
+  endBad = false;
+  deleteArmed = false;
+  $('calDelete').textContent = 'Delete';
+  $('calScopeAsk').hidden = true;
+  $('calForm').hidden = false;
   $('calWho').innerHTML = '<option value="">Both</option>' + Object.entries(NAMES)
     .map(([email, name]) => '<option value="' + esc(email) + '">' + esc(name) + '</option>').join('');
   $('calWho').value = (series && series.who) || '';
@@ -205,9 +245,10 @@ function openEditor(occurrence) {
   $('calId').value = e ? e.eventId : '';
   $('calTitleInput').value = e ? series.title : '';
   $('calNotes').value = e ? series.notes || '' : '';
-  $('calDay').value = e ? series.day : denverToday();
-  $('calAllDay').checked = !e || !series.time;
-  $('calTime').value = e && series.time ? series.time : '09:00';
+  $('calDay').value = e ? series.day : FOCUS;
+  // A new event is at a time more often than not; all day is one tap away.
+  $('calAllDay').checked = !!e && !series.time;
+  $('calTime').value = e && series.time ? String(series.time).slice(0, 5) : nextHour(FOCUS);
   $('calMinutes').value = e && series.minutes ? series.minutes : 60;
   // A retired category leaves the picker but keeps its events, so an edit that
   // never touched the category needs an option to round-trip through — the
@@ -238,11 +279,70 @@ function openEditor(occurrence) {
   // A stored rule is somebody's choice already; only a set this module seeded
   // is allowed to follow the date around.
   weekdaysPicked = !!stored;
+  // Repeat and notes stay folded unless this event already has them.
+  $('calMore').open = !!(series && (series.repeat || series.notes));
   showScope(e, 'series');
   syncFormBits();
-  $('calEditor').hidden = false;
-  $('calTitleInput').focus();
+  openSheet($('calEditor'));
+  // A new event starts with its name; an edit is usually about something else,
+  // and focusing the name would cover half the sheet with the keyboard.
+  if (!e) $('calTitleInput').focus();
 }
+
+// The start a new event is offered: the next whole hour today, 9:00 any other day.
+function nextHour(day) {
+  if (day !== denverToday()) return '09:00';
+  const h = Math.min(Math.floor(denverNow().minute / 60) + 1, 21);
+  return ('0' + h).slice(-2) + ':00';
+}
+
+/* The pickers a thumb can use, drawn over the selects that hold the value. */
+function paintPickers() {
+  const who = $('calWho');
+  $('calWhoSeg').innerHTML = [...who.options].map((o) =>
+    '<button type="button" class="' + (o.value === who.value ? 'seg-on' : 'ghost') + '" data-who="' + esc(o.value) + '"' +
+    ' aria-pressed="' + (o.value === who.value) + '"' + (who.disabled ? ' disabled' : '') + '>' + esc(o.textContent) + '</button>').join('');
+  const cat = $('calCategory');
+  $('calCatChips').innerHTML = [...cat.options].map((o) =>
+    '<button type="button" class="cat-chip' + (o.value === cat.value ? ' on' : '') + '" style="--cat:' + esc(color(o.value)) + '" data-cat="' + esc(o.value) + '"' +
+    ' aria-pressed="' + (o.value === cat.value) + '">' + esc(o.textContent) + '</button>').join('');
+}
+$('calWhoSeg').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-who]');
+  if (b) { $('calWho').value = b.dataset.who; paintPickers(); }
+});
+$('calCatChips').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-cat]');
+  if (b) { $('calCategory').value = b.dataset.cat; paintPickers(); }
+});
+
+/* An end time is how people say how long; the form still stores minutes. */
+const toMin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const toTime = (m) => ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+// Set while the end time typed is not after the start, so Save can say so.
+let endBad = false;
+function paintEnd() {
+  const minutes = Number($('calMinutes').value) || 60;
+  $('calEnd').value = toTime((toMin($('calTime').value || '09:00') + minutes) % 1440);
+  for (const b of $('calDurs').querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === minutes);
+}
+$('calTime').addEventListener('change', () => { endBad = false; paintEnd(); });
+$('calEnd').addEventListener('change', () => {
+  const length = toMin($('calEnd').value || '00:00') - toMin($('calTime').value || '00:00');
+  endBad = !(length > 0);
+  if (endBad) return formError('the end has to be after the start');
+  $('calFormError').hidden = true;
+  $('calMinutes').value = length;
+  paintEnd();
+});
+$('calDurs').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-dur]');
+  if (!b) return;
+  endBad = false;
+  $('calFormError').hidden = true;
+  $('calMinutes').value = b.dataset.dur;
+  paintEnd();
+});
 
 // Whether the weekday ticks are somebody's choice or this module's default.
 let weekdaysPicked = false;
@@ -256,6 +356,8 @@ function syncFormBits() {
   // default — and it follows the date until somebody ticks a box themselves,
   // after which their set stands and the validator speaks if it has to.
   if (weekly && !weekdaysPicked) setWeekdays([weekday($('calDay').value)]);
+  paintEnd();
+  paintPickers();
 }
 
 const weekdayBoxes = () => [...$('calWeekdays').querySelectorAll('[data-weekday]')];
@@ -323,6 +425,7 @@ async function submitEvent(ev) {
     return formError('a weekly repeat needs at least one weekday');
   }
   const allDay = $('calAllDay').checked;
+  if (!allDay && endBad) return formError('the end has to be after the start');
   const prevRule = editing && SERIES.get(editing.id) ? SERIES.get(editing.id).repeat : null;
   const payload = {
     id: $('calId').value || undefined,
@@ -353,10 +456,13 @@ async function submitEvent(ev) {
 async function deleteEvent() {
   if (!editing) return;
   // Deleting a series takes every occurrence and every exception row with it,
-  // and there is no undo anywhere in this app.
+  // and there is no undo anywhere in this app, so it takes a second tap.
   const series = SERIES.get(editing.id);
-  if (editing.scope !== 'occurrence' && series && series.repeat &&
-      !window.confirm('Delete every occurrence of "' + editing.title + '"?')) return;
+  if (editing.scope !== 'occurrence' && series && series.repeat && !deleteArmed) {
+    deleteArmed = true;
+    $('calDelete').textContent = 'Delete every occurrence?';
+    return;
+  }
   const res = editing.scope === 'occurrence'
     ? await api('occurrenceSkip', { eventId: editing.id, day: editing.seriesDay })
     : await api('eventDelete', { id: editing.id });
@@ -365,39 +471,54 @@ async function deleteEvent() {
   await renderCalendar(currentView(), currentArg());
 }
 
-function closeEditor() { $('calEditor').hidden = true; editing = null; showConflicts(null); }
+let deleteArmed = false;
+
+function closeEditor() {
+  $('calEditor').hidden = true;
+  editing = null;
+  showConflicts(null);
+  // Closed while it was still asking which one: nobody chose.
+  answerScope(null);
+  sheetClosed();
+}
+registerSheet($('calEditor'), closeEditor);
 
 // The hash is the source of truth for which view to re-render after a write.
-const currentView = () => {
-  const h = location.hash;
-  return h.startsWith('#/calendar/month') ? 'month' : h.startsWith('#/calendar/day/') ? 'day'
-    : h.startsWith('#/calendar/agenda') ? 'agenda' : h.startsWith('#/calendar/rules') ? 'rules' : 'week';
-};
-const currentArg = () => {
-  const h = location.hash;
-  if (h.startsWith('#/calendar/month/')) return h.slice(17);
-  if (h.startsWith('#/calendar/day/')) return h.slice(15);
-  if (h.startsWith('#/calendar/week/')) return h.slice(16);
-  return undefined;
-};
+const currentView = () => location.hash.slice(11).split('/')[0] || 'day';
+const currentArg = () => location.hash.slice(11).split('/')[1];
 
 onRockChange(() => renderCalendar(currentView(), currentArg()));
 onRulesChange(() => renderCalendar(currentView(), currentArg()));
 
-// A repeating event asks which it means; a one-off has only one answer.
-async function askScope(occurrence) {
-  if (!occurrence.repeating) return 'series';
-  return window.confirm('This event repeats.\n\nOK changes just this one.\nCancel changes the whole series.')
-    ? 'occurrence' : 'series';
+// A repeating event asks which it means, in the sheet the answer will fill;
+// a one-off has only one answer. Resolves to null if the sheet is closed.
+let scopeAsked = null;
+function askScope(occurrence) {
+  if (!occurrence.repeating) return Promise.resolve('series');
+  return new Promise((resolve) => {
+    scopeAsked = resolve;
+    $('calScopeTitle').textContent = occurrence.title;
+    $('calForm').hidden = true;
+    $('calScopeAsk').hidden = false;
+    openSheet($('calEditor'));
+  });
 }
+function answerScope(scope) {
+  const resolve = scopeAsked;
+  scopeAsked = null;
+  if (resolve) resolve(scope);
+}
+$('calScopeOne').addEventListener('click', () => answerScope('occurrence'));
+$('calScopeAll').addEventListener('click', () => answerScope('series'));
 
 $('calBody').addEventListener('click', async (ev) => {
-  const row = ev.target.closest('.cal-item[data-event]');
+  const row = ev.target.closest('[data-event]');
   if (!row) return;
   const found = LAST_ITEMS.find((o) => o.eventId === row.dataset.event && o.seriesDay === row.dataset.day);
   // Office items are edited in the office; a url-less one still renders as a div.
   if (!found || found.readOnly) return;
   const scope = await askScope(found);
+  if (!scope) return;
   openEditor(found);
   editing.scope = scope;
   // A whole-series edit keeps the stored values openEditor seeded; an occurrence
@@ -409,7 +530,7 @@ $('calBody').addEventListener('click', async (ev) => {
     $('calCategory').value = found.categoryId;
     $('calDay').value = found.day;
     $('calAllDay').checked = !found.time;
-    $('calTime').value = found.time || '09:00';
+    $('calTime').value = found.time ? String(found.time).slice(0, 5) : '09:00';
     $('calMinutes').value = found.minutes || 60;
     // The all-day tick moved with them, so the timed fields have to follow it.
     syncFormBits();
@@ -420,6 +541,7 @@ $('calBody').addEventListener('click', async (ev) => {
     $('calDay').max = addDays(found.seriesDay, PAD_DAYS);
   }
   $('calWho').disabled = scope === 'occurrence';
+  paintPickers();
   // Editing one occurrence cannot change the rule, so the rule controls go away.
   $('calRepeat').closest('label').hidden = scope === 'occurrence';
   $('calUntilWrap').hidden = scope === 'occurrence' || !$('calRepeat').value;
@@ -436,7 +558,17 @@ $('calRepeat').addEventListener('change', syncFormBits);
 $('calDay').addEventListener('change', syncFormBits);
 $('calWeekdays').addEventListener('change', () => { weekdaysPicked = true; });
 
+$('calCatsOpen').addEventListener('click', () => {
+  $('calMenu').open = false;
+  $('calCats').hidden = false;
+  $('calCats').open = true;
+  $('calCats').scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+// A tap anywhere else puts the menu away.
+document.addEventListener('click', (ev) => { if (!ev.target.closest('#calMenu')) $('calMenu').open = false; });
+
 $('calSync').addEventListener('click', async () => {
+  $('calMenu').open = false;
   $('calSync').disabled = true;
   const res = await api('officeRefresh', {});
   $('calSync').disabled = false;

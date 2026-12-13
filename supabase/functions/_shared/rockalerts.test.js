@@ -14,9 +14,9 @@ const moved = { kind: 'moved', title: 'Date night', day: '2026-12-19', time: '19
 
 test('changeAlert for one rock says what happened to it and where it is now', () => {
   assert.deepStrictEqual(changeAlert('Sam', [moved]),
-    { title: 'Sam moved Date night', body: 'Now Sat 19, 7:15 PM', url: '#/calendar/week/2026-12-14' });
+    { title: 'Sam moved Date night', body: 'Now Sat 19, 7:15 PM', url: '#/calendar/day/2026-12-19' });
   assert.deepStrictEqual(changeAlert('Sam', [{ kind: 'deleted', title: 'Family outing', day: '2026-12-17', time: '15:15' }]),
-    { title: 'Sam deleted Family outing', body: 'Was Thu 17, 3:15 PM', url: '#/calendar/week/2026-12-14' });
+    { title: 'Sam deleted Family outing', body: 'Was Thu 17, 3:15 PM', url: '#/calendar/day/2026-12-17' });
   assert.strictEqual(changeAlert('Sam', [{ kind: 'added', title: 'Gym', day: '2026-12-19', time: '06:00' }]).body, 'Sat 19, 6:00 AM');
 });
 
@@ -30,14 +30,14 @@ test('changeAlert folds several rocks into one notification', () => {
   assert.deepStrictEqual(changeAlert('Sam', many), {
     title: 'Sam changed 4 rocks',
     body: 'Moved 3, deleted 1: Dinner, Gym, Date night +1 more',
-    url: '#/calendar/week/2026-12-14',
+    url: '#/calendar/day/2026-12-15',
   });
   assert.strictEqual(changeAlert('Sam', []), null, 'a save that touched no rock says nothing');
 });
 
 test('makeupAlert names whose count it is', () => {
   assert.deepStrictEqual(makeupAlert({ rock: 'Workouts', who: 'Sierra', count: 3, minimum: 4, week: '2026-12-14' }),
-    { title: 'Workouts needs a make-up', body: 'Sierra is at 3, minimum 4, this week.', url: '#/calendar/week/2026-12-14' });
+    { title: 'Workouts needs a make-up', body: 'Sierra is at 3, minimum 4, this week.', url: '#/calendar/rocks/2026-12-14' });
   assert.strictEqual(makeupAlert({ rock: 'Dinners at home', who: '', count: 4, minimum: 5, week: '2026-12-14' }).body, 'You are at 4, minimum 5, this week.');
 });
 
@@ -54,12 +54,12 @@ test('pauseAlert names the week and carries the reason', () => {
     { title: 'Sam proposes pausing Dec 21 – 27', body: 'Flying to Ohio', url: '#/calendar/rules' });
   assert.strictEqual(pauseAlert('proposed', { actor: 'Sam', week: '2026-12-21', reason: '' }).body, 'Tap to approve or decline.');
   assert.strictEqual(pauseAlert('ended', { actor: 'Sam', week: '2026-12-28' }).title, 'Sam ended the pause for Dec 28 – Jan 3');
-  assert.strictEqual(pauseAlert('approved', { actor: 'Bo', week: '2026-12-21' }).url, '#/calendar/week/2026-12-21');
+  assert.strictEqual(pauseAlert('approved', { actor: 'Bo', week: '2026-12-21' }).url, '#/calendar/rocks/2026-12-21');
 });
 
 test('timed pushes', () => {
-  const gym = { title: 'Gym', time: '06:00', week: '2026-12-14' };
-  assert.deepStrictEqual(reminderPush(gym), { title: 'Gym', body: 'Starts at 6:00 AM', url: '#/calendar/week/2026-12-14' });
+  const gym = { title: 'Gym', time: '06:00', day: '2026-12-16', week: '2026-12-14' };
+  assert.deepStrictEqual(reminderPush(gym), { title: 'Gym', body: 'Starts at 6:00 AM', url: '#/calendar/day/2026-12-16' });
   assert.strictEqual(roundupPush([]), null);
   assert.strictEqual(roundupPush([gym]).title, '1 rock needs a check-in');
   const four = roundupPush([gym, { ...gym, title: 'Outing' }, { ...gym, title: 'Dinner' }, { ...gym, title: 'Date night' }]);

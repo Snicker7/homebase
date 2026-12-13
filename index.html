@@ -313,70 +313,115 @@
       </section>
 
       <!-- CALENDAR: the family calendar — views, editor, and categories -->
-      <section id="calendarView" class="card" hidden>
-        <div class="row cal-head">
-          <div class="seg">
-            <button id="calTabWeek" type="button" class="ghost">Week</button>
-            <button id="calTabAgenda" type="button" class="ghost">Agenda</button>
-            <button id="calTabMonth" type="button" class="ghost">Month</button>
-          </div>
-          <div class="row cal-nav">
-            <button id="calPrev" type="button" class="ghost" hidden>‹</button>
+      <section id="calendarView" class="card cal" hidden>
+        <div class="cal-top">
+          <div class="cal-nav">
+            <button id="calPrev" type="button" class="ghost" aria-label="Earlier" hidden>‹</button>
             <span id="calTitle" class="cal-title"></span>
-            <button id="calNext" type="button" class="ghost" hidden>›</button>
+            <button id="calNext" type="button" class="ghost" aria-label="Later" hidden>›</button>
           </div>
           <button id="calToday" type="button" class="ghost">Today</button>
-          <button id="calSync" type="button" class="ghost">Sync office</button>
+          <details id="calMenu" class="cal-menu">
+            <summary aria-label="More calendar actions">⋯</summary>
+            <div class="cal-menu-sheet">
+              <button id="calSync" type="button" class="link-btn">Sync office</button>
+              <button id="calCatsOpen" type="button" class="link-btn">Categories</button>
+              <a href="#/calendar/rules" class="link-btn">Rules and pauses</a>
+            </div>
+          </details>
+        </div>
+        <!-- The week the day in view belongs to: tap a day, or step a week with the arrows. -->
+        <div id="calStrip" hidden></div>
+        <div class="row seg cal-tabs">
+          <button id="calTabDay" type="button" class="ghost">Day</button>
+          <button id="calTabWeek" type="button" class="ghost">Week</button>
+          <button id="calTabMonth" type="button" class="ghost">Month</button>
+          <button id="calTabRocks" type="button" class="ghost">Rocks</button>
         </div>
         <p id="calOfficeAge" class="muted cal-age" hidden></p>
         <div id="calBody"></div>
+        <button id="calAdd" type="button" class="cal-fab" aria-label="New event">＋</button>
+
+        <div id="sheetScrim" class="scrim" hidden></div>
         <!-- What tapping a rock opens: check in, move, delete, or add a make-up. -->
-        <div id="rockSheet" class="cal-editor rock-sheet" hidden></div>
-        <button id="calAdd" type="button" class="primary cal-add">＋ New event</button>
-        <div id="calEditor" class="cal-editor" hidden>
+        <div id="rockSheet" class="sheet rock-sheet" hidden></div>
+        <div id="calEditor" class="sheet cal-editor" hidden>
+          <button type="button" id="calCancel" class="sheet-x" aria-label="Close">×</button>
+          <div id="calScopeAsk" hidden>
+            <h3 id="calScopeTitle"></h3>
+            <p class="muted">This repeats. Which do you want to change?</p>
+            <div class="row sheet-main">
+              <button type="button" id="calScopeOne" class="ok">Just this one</button>
+              <button type="button" id="calScopeAll" class="ghost">Every one</button>
+            </div>
+          </div>
           <form id="calForm">
             <input type="hidden" id="calId" />
             <p id="calScope" class="muted cal-scope" hidden></p>
-            <label>Title <input id="calTitleInput" type="text" maxlength="200" required /></label>
-            <label>Category <select id="calCategory"></select></label>
-            <label>Who <select id="calWho"></select></label>
-            <label>Date <input id="calDay" type="date" required /></label>
-            <label class="cal-allday"><input id="calAllDay" type="checkbox" checked /> All day</label>
-            <div id="calTimed" class="row" hidden>
-              <label>Start <input id="calTime" type="time" /></label>
-              <label>Minutes <input id="calMinutes" type="number" min="1" max="1440" step="5" value="60" /></label>
+            <input id="calTitleInput" class="cal-title-input" type="text" maxlength="200" placeholder="What is it?" aria-label="Title" required />
+            <div class="field">
+              <span class="field-label">Who</span>
+              <div id="calWhoSeg" class="row seg"></div>
+              <select id="calWho" hidden></select>
             </div>
-            <label>Repeats
-              <select id="calRepeat">
-                <option value="">Never</option>
-                <option value="daily">Every day</option>
-                <option value="weekly">Every week</option>
-                <option value="monthly">Every month</option>
-                <option value="yearly">Every year</option>
-              </select>
-            </label>
-            <fieldset id="calWeekdays" class="cal-weekdays" hidden>
-              <legend>On these days</legend>
-              <label><input type="checkbox" data-weekday="1" /> Mon</label>
-              <label><input type="checkbox" data-weekday="2" /> Tue</label>
-              <label><input type="checkbox" data-weekday="3" /> Wed</label>
-              <label><input type="checkbox" data-weekday="4" /> Thu</label>
-              <label><input type="checkbox" data-weekday="5" /> Fri</label>
-              <label><input type="checkbox" data-weekday="6" /> Sat</label>
-              <label><input type="checkbox" data-weekday="7" /> Sun</label>
-            </fieldset>
-            <label id="calUntilWrap" hidden>Until (optional) <input id="calUntil" type="date" /></label>
-            <label>Notes <textarea id="calNotes" maxlength="2000" rows="2"></textarea></label>
+            <div class="field">
+              <span class="field-label">When</span>
+              <div class="row when-row">
+                <input id="calDay" type="date" aria-label="Date" required />
+                <label class="cal-allday"><input id="calAllDay" type="checkbox" /> All day</label>
+              </div>
+              <div id="calTimed" hidden>
+                <div class="row when-row">
+                  <label>Starts <input id="calTime" type="time" step="300" /></label>
+                  <label>Ends <input id="calEnd" type="time" step="300" /></label>
+                </div>
+                <div id="calDurs" class="day-chips">
+                  <button type="button" class="dur-chip" data-dur="30">30 min</button>
+                  <button type="button" class="dur-chip" data-dur="60">1 hr</button>
+                  <button type="button" class="dur-chip" data-dur="90">1½ hr</button>
+                  <button type="button" class="dur-chip" data-dur="120">2 hr</button>
+                </div>
+                <input id="calMinutes" type="hidden" value="60" />
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Category</span>
+              <div id="calCatChips" class="day-chips"></div>
+              <select id="calCategory" hidden></select>
+            </div>
+            <details id="calMore" class="cal-more-fields">
+              <summary>Repeat and notes</summary>
+              <label>Repeats
+                <select id="calRepeat">
+                  <option value="">Never</option>
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="monthly">Every month</option>
+                  <option value="yearly">Every year</option>
+                </select>
+              </label>
+              <fieldset id="calWeekdays" class="cal-weekdays" hidden>
+                <legend>On these days</legend>
+                <label><input type="checkbox" data-weekday="1" /> Mon</label>
+                <label><input type="checkbox" data-weekday="2" /> Tue</label>
+                <label><input type="checkbox" data-weekday="3" /> Wed</label>
+                <label><input type="checkbox" data-weekday="4" /> Thu</label>
+                <label><input type="checkbox" data-weekday="5" /> Fri</label>
+                <label><input type="checkbox" data-weekday="6" /> Sat</label>
+                <label><input type="checkbox" data-weekday="7" /> Sun</label>
+              </fieldset>
+              <label id="calUntilWrap" hidden>Until (optional) <input id="calUntil" type="date" /></label>
+              <label>Notes <textarea id="calNotes" maxlength="2000" rows="2"></textarea></label>
+            </details>
             <p id="calFormError" class="cal-error" hidden></p>
             <div id="calConflicts" hidden></div>
-            <div class="row">
-              <button type="submit" class="primary">Save</button>
+            <div class="row sheet-main">
+              <button type="submit" class="ok">Save</button>
               <button type="button" id="calDelete" class="ghost" hidden>Delete</button>
-              <button type="button" id="calCancel" class="ghost">Cancel</button>
             </div>
           </form>
         </div>
-        <details id="calCats" class="cal-cats">
+        <details id="calCats" class="cal-cats" hidden>
           <summary>Categories</summary>
           <div id="calCatList"></div>
           <form id="calCatForm" class="row">
