@@ -85,3 +85,24 @@ export function digestPush(days) {
     url: '#/calendar',
   };
 }
+
+/**
+ * Deliver what a write or a timer produced: [{ to: [email], message }].
+ * Resolves to a tally and never throws, so a caller can run it after it has
+ * already answered.
+ */
+export async function sendAlerts(deps, alerts) {
+  const out = { sent: 0, failures: [] };
+  for (const a of alerts || []) {
+    for (const person of a.to) {
+      try {
+        const r = await sendPush(deps, person, a.message);
+        out.sent += r.sent;
+        for (const f of r.failures) out.failures.push(a.message.title + ' to ' + person + ' — ' + f);
+      } catch (e) {
+        out.failures.push(a.message.title + ' to ' + person + ' — ' + ((e && e.message) || e));
+      }
+    }
+  }
+  return out;
+}

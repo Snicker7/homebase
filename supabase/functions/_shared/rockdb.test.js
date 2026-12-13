@@ -20,7 +20,10 @@ async function reset(sql) {
   await sql`delete from event_exceptions`;
   await sql`delete from events`;
   // Truncate, not delete: the guard refuses to remove an instance row by row.
-  await sql`truncate rock_instances, rock_weeks, rock_slots`;
+  await sql`truncate rock_instances, rock_weeks, rock_slots, rule_changes, week_pauses, rock_nudges`;
+  // Other test files change the rules; these tests assume the seeded ones.
+  await sql`update rocks set minimum = 5, target = 7 where id = 'dinners'`;
+  await sql`update rocks set minimum = 4, target = 6 where id = 'workouts'`;
   await sql`insert into people (email, name) values (${ANN}, 'Ann'), (${BO}, 'Bo') on conflict do nothing`;
   await sql`insert into rock_slots (rock_id, person, weekday, time, minutes, title)
     select 'dinners', null, d, '16:45', 65, 'Dinner' from generate_series(1, 7) d`;

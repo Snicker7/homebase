@@ -725,6 +725,22 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .rock-count.below { border-color: var(--brick); background: var(--brick-wash); }
 .rock-count.below b { color: var(--brick); }
 .rock-makeup { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 8px; border: 1px dashed var(--brick); border-radius: var(--r-md); color: var(--brick); font-size: 0.9rem; }
+/* A proposal waiting on the person looking, and a paused week. Coin, like the
+   rocks they are about; a pause is a state of the week, not an error. */
+.proposal, .week-paused, .rule-pending { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.proposal, .week-paused { padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--coin-ring); border-radius: var(--r-md); background: var(--coin-wash); font-size: 0.9rem; }
+.proposal-actions { gap: 6px; }
+.rules-link { margin: 0 0 6px; font-size: 0.85rem; }
+.rule-row { padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.rule-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; }
+.rule-head .muted { font-weight: 400; font-family: var(--mono); font-size: 0.85rem; }
+.rule-pending { margin-top: 6px; font-size: 0.9rem; }
+.rule-propose { margin-top: 6px; font-size: 0.9rem; }
+.rule-propose summary { cursor: pointer; color: var(--ink-2); }
+.rule-propose form, .pause-form { align-items: flex-end; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.rule-propose input[type="number"] { width: 5rem; }
+.pause-form select, .pause-form input[type="text"] { width: auto; flex: 1 1 140px; }
+.rules-h { margin: 22px 0 4px; font-size: 0.8rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.1em; }
 .rock-sheet h3 { margin: 0 0 2px; font-size: 1.05rem; }
 .rock-sheet .muted { margin: 0 0 10px; }
 .rock-move { align-items: center; }

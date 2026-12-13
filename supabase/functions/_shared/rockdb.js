@@ -6,8 +6,9 @@ import { addDays, expandAll, PAD_DAYS } from './recur.js';
 import { saveEvent, saveOccurrence, listExceptions } from './caldb.js';
 import {
   weekStart, counted, hasEnded, checkInOpen, slotProblem, blocksOf, findConflicts,
-  describeConflicts, applyResolutions, eventTimingChanged,
+  describeConflicts, applyResolutions, eventTimingChanged, rulesForWeek,
 } from './rocks.js';
+import { changeAlert, makeupAlert } from './rockalerts.js';
 
 // Not the habits lock (7461): a calendar write must not queue behind a
 // dashboard load.
@@ -20,11 +21,51 @@ export const withRockLock = (sql, fn) => sql.begin(async (tx) => {
   return fn(tx);
 });
 
-const instance = (r) => ({
+/**
+ * Run `fn(tx, alerts)` under the rock lock. What it puts in `alerts`
+ * ({ to: [email], message }) reaches ctx.alerts only if the transaction
+ * commits and the action succeeded: a rolled-back move must not tell the
+ * other parent it happened. The caller sends them afterwards.
+ */
+export async function locked(sql, ctx, fn) {
+  const pending = [];
+  const out = await withRockLock(sql, (tx) => fn(tx, pending));
+  if (out && out.ok && ctx.alerts) ctx.alerts.push(...pending.filter((a) => a.message && a.to.length));
+  return out;
+}
+
+/** Approved changes whose Monday has come are copied into rocks. */
+export const applyDue = (tx, today) => tx`select apply_rule_changes(${today}::date)`;
+
+/** The rule each week runs under: forWeek(week) is that week's rocks, ruleFor(rockId, week) one of them. */
+export async function loadRules(tx) {
+  const rocks = await listRocks(tx);
+  const changes = (await tx`select rock_id, minimum, target, to_char(effective_week, 'YYYY-MM-DD') as effective_week
+    from rule_changes where status = 'approved'`)
+    .map((c) => ({ rockId: c.rock_id, minimum: c.minimum, target: c.target, status: 'approved', effectiveWeek: c.effective_week }));
+  const pauses = (await tx`select to_char(week, 'YYYY-MM-DD') as week from week_pauses where status = 'approved'`)
+    .map((p) => ({ week: p.week, status: 'approved' }));
+  const cache = {};
+  const forWeek = (week) => (cache[week] ||= rulesForWeek(rocks, changes, pauses, week));
+  return { forWeek, ruleFor: (rockId, week) => forWeek(week).find((r) => r.id === rockId) };
+}
+
+/** Who is acting and who else there is to tell. */
+export async function household(tx, user) {
+  const people = await tx`select email, name from people order by email`;
+  const nameOf = (email) => (people.find((p) => p.email === email) || {}).name || 'Someone';
+  return {
+    actor: nameOf(user), nameOf,
+    others: people.filter((p) => p.email !== user).map((p) => p.email),
+    everyone: people.map((p) => p.email),
+  };
+}
+
+export const instance = (r) => ({
   id: r.id, rockId: r.rock_id, person: r.person, week: r.week, day: r.day,
   time: r.time, minutes: Number(r.minutes), title: r.title, status: r.status,
 });
-const INSTANCE_COLS = (sql) => sql`id, rock_id, person, to_char(week, 'YYYY-MM-DD') as week,
+export const INSTANCE_COLS = (sql) => sql`id, rock_id, person, to_char(week, 'YYYY-MM-DD') as week,
   to_char(day, 'YYYY-MM-DD') as day, to_char(time, 'HH24:MI') as time, minutes, title, status`;
 
 export async function listRocks(sql) {
@@ -70,7 +111,8 @@ export async function rockAction(sql, action, v, ctx) {
   const { now, user } = ctx;
   const thisWeek = weekStart(now.day);
   try {
-    return await withRockLock(sql, async (tx) => {
+    return await locked(sql, ctx, async (tx, alerts) => {
+      await applyDue(tx, now.day);
       if (action === 'rockWeek') {
         if (v.week < thisWeek) return refuse('a past week cannot be generated');
         if (v.week > addDays(thisWeek, 7 * MAX_WEEKS_AHEAD)) return refuse('that is further ahead than the calendar plans');
@@ -95,6 +137,8 @@ export async function rockAction(sql, action, v, ctx) {
         if (problem) return refuse(problem);
         const [row] = await tx`insert into rock_instances (rock_id, person, week, day, time, minutes, title, updated_by)
           values (${rock.id}, ${v.person}, ${week}, ${v.day}, ${v.time}, ${like.minutes}, ${like.title}, ${user}) returning id`;
+        const home = await household(tx, user);
+        alerts.push({ to: home.others, message: changeAlert(home.actor, [{ kind: 'added', title: like.title, day: v.day, time: v.time }]) });
         return { ok: true, id: row.id };
       }
 
@@ -105,6 +149,18 @@ export async function rockAction(sql, action, v, ctx) {
         if (!hasEnded(inst, now)) return refuse('it has not happened yet');
         if (!checkInOpen(inst, now.day)) return refuse('that week is closed');
         await tx`update rock_instances set status = ${v.status}, updated_by = ${user}, updated_at = now() where id = ${inst.id}`;
+        // Rule 10, told once: only the miss that takes the count across the
+        // minimum, and only while there are days left to make it up.
+        if (v.status === 'missed' && counted(inst) && now.day <= addDays(inst.week, 6)) {
+          const rule = (await loadRules(tx)).ruleFor(inst.rockId, inst.week);
+          const before = (await listInstances(tx, inst.week, inst.week))
+            .filter((i) => i.rockId === inst.rockId && (i.person || null) === (inst.person || null) && (counted(i) || i.id === inst.id)).length;
+          if (before >= rule.minimum && before - 1 < rule.minimum) {
+            const home = await household(tx, user);
+            alerts.push({ to: home.everyone, message: makeupAlert({
+              rock: rule.name, who: inst.person ? home.nameOf(inst.person) : '', count: before - 1, minimum: rule.minimum, week: inst.week }) });
+          }
+        }
         return { ok: true };
       }
 
@@ -116,11 +172,15 @@ export async function rockAction(sql, action, v, ctx) {
         const problem = slotProblem(inst, v.day, v.time, await listInstances(tx, inst.week, inst.week), { now });
         if (problem) return refuse(problem);
         await tx`update rock_instances set day = ${v.day}, time = ${v.time}, updated_by = ${user}, updated_at = now() where id = ${inst.id}`;
+        const home = await household(tx, user);
+        alerts.push({ to: home.others, message: changeAlert(home.actor, [{ kind: 'moved', title: inst.title, day: v.day, time: v.time }]) });
         return { ok: true };
       }
 
       // rockDelete. The trigger is the judge; its refusal rolls this back.
       await tx`update rock_instances set status = 'deleted', updated_by = ${user}, updated_at = now() where id = ${inst.id}`;
+      const home = await household(tx, user);
+      alerts.push({ to: home.others, message: changeAlert(home.actor, [{ kind: 'deleted', title: inst.title, day: inst.day, time: inst.time }]) });
       return { ok: true };
     });
   } catch (e) {
@@ -134,14 +194,15 @@ export async function rockAction(sql, action, v, ctx) {
  * Rule 8 for one set of blocks. Resolves to null when the save may go ahead
  * (having written any resolutions), or to the refusal to send back.
  */
-async function clearRocks(tx, blocks, resolutions, ctx) {
+async function clearRocks(tx, blocks, resolutions, ctx, alerts) {
   const { now, user } = ctx;
   const last = await lastGeneratedWeek(tx);
   if (!blocks.length || !last) return null;
   const instances = await listInstances(tx, weekStart(now.day), last);
   const conflicts = findConflicts(blocks, instances, now);
   if (!conflicts.length) return null;
-  const rocks = await listRocks(tx);
+  // Instances here span weeks, and each week has its own rule.
+  const rocks = (await loadRules(tx)).ruleFor;
   const described = describeConflicts(conflicts, rocks, instances, { now, block: blocks });
   // Rule 9: a rock that can neither go nor move means the event cannot be saved.
   const stuck = described.find((c) => !c.canDelete && !c.hasOpenSlot);
@@ -154,10 +215,19 @@ async function clearRocks(tx, blocks, resolutions, ctx) {
   }
   const played = applyResolutions({ rocks, instances, conflicts, resolutions, block: blocks, now });
   if (!played.ok) return { ok: false, conflicts: described, error: played.error };
+  const changes = [];
   for (const op of played.ops) {
-    if (op.delete) await tx`update rock_instances set status = 'deleted', updated_by = ${user}, updated_at = now() where id = ${op.id}`;
-    else await tx`update rock_instances set day = ${op.day}, time = ${op.time}, updated_by = ${user}, updated_at = now() where id = ${op.id}`;
+    const was = instances.find((i) => i.id === op.id);
+    if (op.delete) {
+      await tx`update rock_instances set status = 'deleted', updated_by = ${user}, updated_at = now() where id = ${op.id}`;
+      changes.push({ kind: 'deleted', title: was.title, day: was.day, time: was.time });
+    } else {
+      await tx`update rock_instances set day = ${op.day}, time = ${op.time}, updated_by = ${user}, updated_at = now() where id = ${op.id}`;
+      changes.push({ kind: 'moved', title: was.title, day: op.day, time: op.time });
+    }
   }
+  const home = await household(tx, user);
+  alerts.push({ to: home.others, message: changeAlert(home.actor, changes) });
   return null;
 }
 
@@ -182,7 +252,8 @@ async function knownPerson(tx, who) {
 /** eventSave with rule 8. v is validateEvent's output plus who and resolutions. */
 export async function saveEventChecked(sql, v, ctx) {
   try {
-    return await withRockLock(sql, async (tx) => {
+    return await locked(sql, ctx, async (tx, alerts) => {
+      await applyDue(tx, ctx.now.day);
       if (!(await knownPerson(tx, v.who))) return refuse('who must be one of you, or both');
       const prev = v.id ? await getSeries(tx, v.id) : null;
       if (v.id && !prev) return { ok: false, notFound: true, error: 'unknown event' };
@@ -193,7 +264,7 @@ export async function saveEventChecked(sql, v, ctx) {
         if (last) {
           const exceptions = v.id ? await listExceptions(tx, [v.id]) : [];
           const occ = expandAll([{ ...v, id: v.id || 'new' }], exceptions, ctx.now.day, addDays(last, 6));
-          const refusal = await clearRocks(tx, blocksOf(occ, v.who, ctx.now), v.resolutions || [], ctx);
+          const refusal = await clearRocks(tx, blocksOf(occ, v.who, ctx.now), v.resolutions || [], ctx, alerts);
           if (refusal) return refusal;
         }
       }
@@ -209,7 +280,8 @@ export async function saveEventChecked(sql, v, ctx) {
 /** occurrenceSave with rule 8: only a moved or retimed occurrence can newly overlap. */
 export async function saveOccurrenceChecked(sql, v, ctx) {
   try {
-    return await withRockLock(sql, async (tx) => {
+    return await locked(sql, ctx, async (tx, alerts) => {
+      await applyDue(tx, ctx.now.day);
       const series = await getSeries(tx, v.eventId);
       if (!series) return { ok: false, notFound: true, error: 'unknown event' };
       const o = v.override || {};
@@ -219,7 +291,7 @@ export async function saveOccurrenceChecked(sql, v, ctx) {
         const all = others.concat([{ eventId: series.id, day: v.day, skipped: false, override: o }]);
         // The occurrence may have moved up to PAD_DAYS from where the rule put it.
         const occ = expandAll([series], all, addDays(v.day, -PAD_DAYS), addDays(v.day, PAD_DAYS)).filter((x) => x.seriesDay === v.day);
-        const refusal = await clearRocks(tx, blocksOf(occ, series.who, ctx.now), v.resolutions || [], ctx);
+        const refusal = await clearRocks(tx, blocksOf(occ, series.who, ctx.now), v.resolutions || [], ctx, alerts);
         if (refusal) return refusal;
       }
       await saveOccurrence(tx, v);

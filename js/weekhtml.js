@@ -3,17 +3,10 @@
 // only says them on screen.
 import { esc } from './util.js';
 import { addDays, weekday, timeLabel } from '../supabase/functions/_shared/recur.js';
-import { needsCheckIn, checkInOpen, hasEnded } from '../supabase/functions/_shared/rocks.js';
+import { needsCheckIn, checkInOpen, hasEnded, weekTitle } from '../supabase/functions/_shared/rocks.js';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const md = (day) => MONTHS[+day.slice(5, 7) - 1] + ' ' + (+day.slice(8, 10));
-
-/** "Dec 14 – 20", or "Dec 28 – Jan 3" across a month. */
-export function weekTitle(week) {
-  const end = addDays(week, 6);
-  return md(week) + ' – ' + (end.slice(5, 7) === week.slice(5, 7) ? +end.slice(8, 10) : md(end));
-}
+export { weekTitle };
 
 export const dayHeading = (day, today) =>
   WEEKDAYS[weekday(day) - 1] + ' ' + (+day.slice(8, 10)) + (day === today ? ' · today' : '');
@@ -28,7 +21,7 @@ export function countersHtml(counts, names) {
     '<div class="rock-count' + (c.below ? ' below' : '') + '">' +
       '<span class="rock-count-name">' + esc((c.emoji ? c.emoji + ' ' : '') + c.name) + forWho(c.person, names) + '</span>' +
       '<b class="num">' + c.count + '</b>' +
-      '<span class="muted">' + (c.minimum === c.target ? 'of ' + c.target : 'min ' + c.minimum + ' · target ' + c.target) + '</span>' +
+      '<span class="muted">' + (c.paused ? 'paused' : c.minimum === c.target ? 'of ' + c.target : 'min ' + c.minimum + ' · target ' + c.target) + '</span>' +
     '</div>').join('') + '</div>';
 }
 
@@ -138,4 +131,100 @@ export function conflictsHtml(conflicts, ctx) {
         : '<p class="rock-min">At its minimum this week, so it can only move.</p>') +
       '</div>';
   }).join('') + '</div>';
+}
+
+/* ── rule changes and paused weeks ─────────────────────────────────────── */
+const pairText = (minimum, target) => 'minimum ' + minimum + ' · target ' + target;
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const mondayText = (week) => 'Mon ' + MONTH[+week.slice(5, 7) - 1] + ' ' + (+week.slice(8, 10));
+const who = (email, names) => esc(names[email] || 'Someone');
+
+const decideButtons = (kind, id) =>
+  '<span class="row proposal-actions">' +
+    '<button type="button" class="ok" data-' + kind + '-decide="' + esc(id) + '" data-approve="1">Approve</button>' +
+    '<button type="button" class="ghost" data-' + kind + '-decide="' + esc(id) + '" data-approve="0">Decline</button></span>';
+
+/**
+ * What is waiting on the person looking: proposals the other parent made.
+ * Shown above the week so a decision is one tap from the calendar.
+ * ctx: { me, names, rocks }.
+ */
+export function proposalsHtml(changes, pauses, ctx) {
+  const { me, names, rocks } = ctx;
+  const rockName = (id) => (rocks.find((r) => r.id === id) || {}).name || id;
+  const rows = changes.filter((c) => c.status === 'proposed' && c.proposedBy !== me).map((c) =>
+    '<div class="proposal"><span>' + who(c.proposedBy, names) + ' proposes ' + esc(rockName(c.rockId)) + ': ' +
+    pairText(c.minimum, c.target) + '</span>' + decideButtons('rule', c.id) + '</div>')
+    .concat(pauses.filter((p) => p.status === 'proposed' && p.proposedBy !== me).map((p) =>
+      '<div class="proposal"><span>' + who(p.proposedBy, names) + ' proposes pausing ' + esc(weekTitle(p.week)) +
+      (p.reason ? ': “' + esc(p.reason) + '”' : '') + '</span>' + decideButtons('pause', p.id) + '</div>'));
+  return rows.join('');
+}
+
+/** The line under a paused week's title. Either parent can end it. */
+export function pausedHtml(pause) {
+  if (!pause || pause.status !== 'approved') return '';
+  return '<div class="week-paused"><span><b>Paused</b>' + (pause.reason ? ' · ' + esc(pause.reason) : '') +
+    ' <span class="muted">No minimums or reminders this week.</span></span>' +
+    '<button type="button" class="ghost" data-pause-end="' + esc(pause.id) + '">End pause</button></div>';
+}
+
+/**
+ * The Rules screen. ctx: { me, names, weeks }, where weeks are the Mondays
+ * still open to a new pause. A rock with a change waiting shows that in place
+ * of the form: one open question per rock.
+ */
+export function rulesHtml(rocks, changes, pauses, ctx) {
+  const { me, names, weeks } = ctx;
+  const rockRows = rocks.map((r) => {
+    const c = changes.find((x) => x.rockId === r.id && (x.status === 'proposed' || x.status === 'approved'));
+    let pending;
+    if (!c) {
+      pending = '<details class="rule-propose"><summary>Propose a change</summary>' +
+        '<form class="row" data-rule-form="' + esc(r.id) + '">' +
+        '<label>Minimum <input type="number" name="minimum" min="1" max="21" value="' + r.minimum + '" required /></label>' +
+        '<label>Target <input type="number" name="target" min="1" max="21" value="' + r.target + '" required /></label>' +
+        '<button type="submit">Propose</button></form></details>';
+    } else if (c.status === 'approved') {
+      pending = '<div class="rule-pending"><span>' + pairText(c.minimum, c.target)[0].toUpperCase() + pairText(c.minimum, c.target).slice(1) +
+        ' from ' + mondayText(c.effectiveWeek) + '</span>' +
+        '<button type="button" class="ghost" data-rule-withdraw="' + esc(c.id) + '">Withdraw</button></div>';
+    } else {
+      pending = '<div class="rule-pending"><span>' + who(c.proposedBy, names) + ' proposed ' + pairText(c.minimum, c.target) + '</span>' +
+        (c.proposedBy === me
+          ? '<button type="button" class="ghost" data-rule-withdraw="' + esc(c.id) + '">Withdraw</button>'
+          : decideButtons('rule', c.id)) + '</div>';
+    }
+    return '<div class="rule-row"><div class="rule-head"><span>' + esc((r.emoji ? r.emoji + ' ' : '') + r.name) + '</span>' +
+      '<span class="muted">' + pairText(r.minimum, r.target) + '</span></div>' + pending + '</div>';
+  }).join('');
+
+  const open = pauses.filter((p) => p.status === 'proposed' || p.status === 'approved')
+    .sort((a, b) => (a.week < b.week ? -1 : 1));
+  const pauseRows = open.map((p) => {
+    const state = p.status === 'approved'
+      ? 'approved by ' + who(p.decidedBy, names)
+      : 'proposed by ' + who(p.proposedBy, names);
+    const action = p.status === 'approved'
+      ? '<button type="button" class="ghost" data-pause-end="' + esc(p.id) + '">End pause</button>'
+      : p.proposedBy === me
+        ? '<button type="button" class="ghost" data-pause-end="' + esc(p.id) + '">Withdraw</button>'
+        : decideButtons('pause', p.id);
+    return '<div class="rule-pending"><span><b>' + esc(weekTitle(p.week)) + '</b>' + (p.reason ? ' · ' + esc(p.reason) : '') +
+      ' <span class="muted">' + state + '</span></span>' + action + '</div>';
+  }).join('');
+  const pauseForm = weeks.length
+    ? '<form class="row pause-form" data-pause-form>' +
+      '<select name="week">' + weeks.map((w) => '<option value="' + w + '">' + esc(weekTitle(w)) + '</option>').join('') + '</select>' +
+      '<input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" />' +
+      '<button type="submit">Propose a pause</button></form>'
+    : '';
+
+  return '<p><a href="#/calendar" class="link-btn">‹ Back to the week</a></p>' +
+    '<p class="muted">A change needs the other parent\'s approval and starts the following Monday.</p>' +
+    '<div class="rules">' + rockRows + '</div>' +
+    '<h3 class="rules-h">Paused weeks</h3>' +
+    '<p class="muted">A paused week has no minimums and no reminders. Its rocks stay on the calendar.</p>' +
+    (pauseRows || '<p class="muted">None.</p>') + pauseForm +
+    '<p class="cal-error" data-rules-error hidden></p>';
 }

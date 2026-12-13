@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, dayOptions, sheetHtml, addSheetHtml, conflictsHtml } from './weekhtml.js';
+import { weekTitle, dayHeading, countersHtml, makeupHtml, rockRowHtml, dayOptions, sheetHtml, addSheetHtml, conflictsHtml, proposalsHtml, pausedHtml, rulesHtml } from './weekhtml.js';
 
 const SIERRA = 'sierra@x.com';
 const names = { [SIERRA]: 'Sierra', 'sam@x.com': 'Sam' };
@@ -119,4 +119,59 @@ test('conflictsHtml when blocked lists the rock and offers nothing', () => {
   assert.match(html, /Dinner/);
   assert.doesNotMatch(html, /type="radio"/);
   assert.strictEqual(conflictsHtml([], { names, today: '2026-12-14' }), '');
+});
+
+/* ── rule changes and paused weeks ─────────────────────────────────────── */
+const SAM = 'sam@x.com';
+const RID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const PID = '1f8fad5b-d9cb-469f-a165-70867728950e';
+const rocksList = [
+  { id: 'dinners', name: 'Dinners at home', emoji: '', minimum: 5, target: 7 },
+  { id: 'workouts', name: 'Workouts', emoji: '', minimum: 4, target: 6 },
+  { id: 'outings', name: 'Family outings', emoji: '', minimum: 3, target: 5 },
+];
+const proposed = { id: RID, rockId: 'workouts', minimum: 3, target: 6, status: 'proposed', proposedBy: SIERRA, effectiveWeek: null };
+const pauseAsk = { id: PID, week: '2026-12-21', reason: 'Flying to <Ohio>', status: 'proposed', proposedBy: SIERRA, decidedBy: null };
+
+test('a paused counter says so in place of its minimum', () => {
+  const html = countersHtml([{ ...counts[1], paused: true, below: false }], names);
+  assert.match(html, /<span class="muted">paused<\/span>/);
+  assert.doesNotMatch(html, /below/);
+});
+
+test('proposalsHtml shows only what the other parent is waiting on me for', () => {
+  const mine = proposalsHtml([proposed], [pauseAsk], { me: SAM, names, rocks: rocksList });
+  assert.match(mine, /Sierra proposes Workouts: minimum 3 · target 6/);
+  assert.match(mine, new RegExp('data-rule-decide="' + RID + '" data-approve="1"'));
+  assert.match(mine, /Sierra proposes pausing Dec 21 – 27: “Flying to &lt;Ohio&gt;”/);
+  assert.match(mine, new RegExp('data-pause-decide="' + PID + '" data-approve="0"'));
+  assert.strictEqual(proposalsHtml([proposed], [pauseAsk], { me: SIERRA, names, rocks: rocksList }), '', 'nothing to decide on my own proposals');
+  assert.strictEqual(proposalsHtml([{ ...proposed, status: 'approved' }], [], { me: SAM, names, rocks: rocksList }), '');
+});
+
+test('pausedHtml appears only for an approved pause', () => {
+  assert.strictEqual(pausedHtml(pauseAsk), '');
+  assert.strictEqual(pausedHtml(null), '');
+  const html = pausedHtml({ ...pauseAsk, status: 'approved', reason: 'Flu' });
+  assert.match(html, /<b>Paused<\/b> · Flu/);
+  assert.match(html, new RegExp('data-pause-end="' + PID + '"'));
+});
+
+test('rulesHtml offers a form, a decision, or a withdrawal, by whose move it is', () => {
+  const approved = { id: 'a'.repeat(36), rockId: 'outings', minimum: 2, target: 5, status: 'approved', proposedBy: SAM, effectiveWeek: '2026-12-21' };
+  const ctx = { me: SAM, names, weeks: ['2026-12-14', '2026-12-28'] };
+  const html = rulesHtml(rocksList, [proposed, approved], [pauseAsk, { id: 'b'.repeat(36), week: '2026-12-28', reason: '', status: 'approved', proposedBy: SAM, decidedBy: SIERRA }], ctx);
+  assert.match(html, /data-rule-form="dinners"/, 'a rock with nothing waiting can be proposed');
+  assert.match(html, /name="minimum" min="1" max="21" value="5"/);
+  assert.doesNotMatch(html, /data-rule-form="workouts"/, 'one open question per rock');
+  assert.match(html, /Sierra proposed minimum 3 · target 6<\/span><span class="row proposal-actions">/);
+  assert.match(html, /Minimum 2 · target 5 from Mon Dec 21<\/span><button type="button" class="ghost" data-rule-withdraw=/);
+  assert.match(html, /<b>Dec 21 – 27<\/b> · Flying to &lt;Ohio&gt; <span class="muted">proposed by Sierra<\/span>/);
+  assert.match(html, /<b>Dec 28 – Jan 3<\/b> <span class="muted">approved by Sierra<\/span><\/span><button type="button" class="ghost" data-pause-end=[^>]*>End pause/);
+  assert.match(html, /<option value="2026-12-14">Dec 14 – 20<\/option>/);
+
+  const hers = rulesHtml(rocksList, [proposed], [pauseAsk], { me: SIERRA, names, weeks: [] });
+  assert.match(hers, new RegExp('data-rule-withdraw="' + RID + '"'), 'the proposer withdraws');
+  assert.match(hers, new RegExp('data-pause-end="' + PID + '"[^>]*>Withdraw'));
+  assert.doesNotMatch(hers, /data-pause-form/, 'no weeks left to pause, no form');
 });
