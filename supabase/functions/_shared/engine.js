@@ -287,12 +287,13 @@ var CHORE_CADENCES = ['daily', 'weekly', 'biweekly', 'monthly', 'once', 'anytime
 /**
  * Last day `periodKey` can still be done penalty-free. Weekly chores may pick
  * a due day inside the week (blank = Sunday); monthly chores run to month end;
- * a once-chore's is its optional dueDate. An anytime chore has none at all.
+ * Once and anytime chores have none at all.
  */
 function choreDueDateFor(cat, periodKey) {
-  // No due date is what makes an anytime chore what it is: nothing ever
-  // closes, so the sweep never drains it and there is no pot to catch up.
-  if (cat.cadence === 'anytime') return '';
+  // A one-time or anytime chore is a standing bounty: nothing ever closes, so
+  // the sweep never drains it. Older once-chores still carry a stored dueDate;
+  // it no longer counts.
+  if (cat.cadence === 'anytime' || cat.cadence === 'once') return '';
   if (cat.cadence === 'weekly' || cat.cadence === 'biweekly') {
     var offset = CHORE_DUE_DAYS.indexOf(cat.dueDay);
     // A fortnight's due day falls in its second week.
@@ -301,11 +302,10 @@ function choreDueDateFor(cat, periodKey) {
   if (cat.cadence === 'monthly') {
     return shiftDays(nextChorePeriodKey('monthly', periodKey) + '-01', -1);
   }
-  if (cat.cadence === 'once') return cat.dueDate || '';
   return periodKey;
 }
 
-/** Has `periodKey`'s due date passed? A once-chore with no due date never closes. */
+/** Has `periodKey`'s due date passed? Once and anytime chores never close. */
 function chorePeriodClosed(cat, periodKey, todayStr) {
   var due = choreDueDateFor(cat, periodKey);
   return !!due && todayStr > due;
@@ -373,7 +373,7 @@ function choreDrainCount(rows, categoryId, periodKey) {
 /**
  * Where a chore sits on the dashboard: 'today' (due now or carrying an
  * accruing pot), 'week' (weekly, due later this week), 'month' (do-whenever:
- * monthly, and once-chores whose due date hasn't arrived), 'anytime' (a
+ * monthly and once-chores), 'anytime' (a
  * standing bounty with no deadline).
  */
 function choreGroup(cat, todayStr, hasOutstanding) {
@@ -383,7 +383,6 @@ function choreGroup(cat, todayStr, hasOutstanding) {
   if (cat.cadence === 'weekly' || cat.cadence === 'biweekly') {
     return choreDueDateFor(cat, periodKeyFor(cat.cadence, todayStr)) === todayStr ? 'today' : 'week';
   }
-  if (cat.cadence === 'once') return cat.dueDate && cat.dueDate <= todayStr ? 'today' : 'month';
   return 'month';
 }
 
@@ -869,10 +868,7 @@ function validateCategory(cat) {
     }
     if (!(cat.value > 0)) errs.push('Chore value must be a positive number.');
     if (cat.assignee && !/^[^@\s]+@[^@\s]+$/.test(cat.assignee)) errs.push('Assignee must be an email address, or blank for either of you.');
-    if (cat.dueDate) {
-      if (cat.cadence !== 'once') errs.push('A due date only applies to one-time chores.');
-      else if (!validPeriodKey('daily', cat.dueDate)) errs.push('Due date must be a real date like 2026-09-30.');
-    }
+    if (cat.dueDate) errs.push('Chores take no due date.');
     if (cat.dueDay) {
       if (cat.cadence !== 'weekly' && cat.cadence !== 'biweekly') errs.push('A due day only applies to weekly or fortnightly chores.');
       else if (CHORE_DUE_DAYS.indexOf(cat.dueDay) === -1) errs.push('Due day must be a day like wed, or blank for end of week.');

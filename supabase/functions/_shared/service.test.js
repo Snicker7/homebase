@@ -753,3 +753,47 @@ test('digest: a daily chore\'s rolling pot is mentioned', async () => {
   assert.strictEqual(sent.length, 2);
   assert.match(sent[0].html, /\$6\.00/);
 });
+
+/* ── one-time chores: a standing bounty, never a penalty ─────────────────── */
+// Chores made before due dates were dropped still carry one in the store.
+const SHED = { id: 'shed', kind: 'chore', name: 'Shed', emoji: '', cadence: 'once', value: 5, assignee: BO, dueDate: '2026-09-01', dueDay: '', notes: '', reminderTime: '', active: true };
+
+test('once chore: a stored past due date never drains a wallet', () => {
+  const { ctx, store } = makeCtx({
+    categories: [SHED],
+    choreStates: [{ category: 'shed', state: { since: 'once', sweepFrom: 'once', chargedThrough: '2026-08-31' } }],
+  });
+  const r = createService(ctx).route({ action: 'state', user: BO });
+  assert.strictEqual(store.readLedgerRows().filter((x) => x.type === 'penalty').length, 0);
+  assert.strictEqual(r.wallet, 0);
+  assert.strictEqual(r.chores[0].pot, 0);
+  assert.deepStrictEqual(r.chores[0].outstanding, []);
+  assert.strictEqual(r.chores[0].group, 'month');
+});
+
+test('once chore: still claimable at plain value after the old due date', () => {
+  const { ctx } = makeCtx({
+    categories: [SHED],
+    choreStates: [{ category: 'shed', state: { since: 'once', sweepFrom: 'once', chargedThrough: '2026-08-31' } }],
+  });
+  const r = createService(ctx).route({ action: 'claim', user: BO, categoryId: 'shed' });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.wallet, 5);
+});
+
+test('once chore: drains from the old due-date rule show as a pot the claim pays back', () => {
+  const { ctx, store } = makeCtx({
+    categories: [SHED],
+    choreStates: [{ category: 'shed', state: { since: 'once', sweepFrom: 'once', chargedThrough: '2026-09-07' } }],
+  });
+  for (let i = 0; i < 3; i++) {
+    store.appendLedger({ timestamp: '2026-09-0' + (2 + i) + 'T12:00:00Z', type: 'penalty', category: 'shed', periodKey: 'once', amount: -5, actor: BO, balanceAfter: -5 * (i + 1), note: 'Unclaimed: Shed' });
+  }
+  const svc = createService(ctx);
+  const r = svc.route({ action: 'state', user: BO });
+  assert.strictEqual(r.wallet, -15);
+  assert.strictEqual(r.chores[0].pot, 15);
+  const c = svc.route({ action: 'claim', user: BO, categoryId: 'shed' });
+  assert.strictEqual(c.ok, true);
+  assert.strictEqual(c.wallet, 5, 'value plus every old drain');
+});
