@@ -35,16 +35,18 @@ async function deliver(fetchImpl, req) {
 }
 
 /**
- * Push `message` ({ title, body, url }) to every browser `person` has on.
+ * Push `message` ({ title, body, url }) to every browser `person` has on, or
+ * to the one at `only` when the caller means a particular phone.
  * Resolves to what happened and never throws for a single browser: one dead
  * phone must not cost the other its reminder.
  */
-export async function sendPush(deps, person, message) {
+export async function sendPush(deps, person, message, only) {
   const { sql, vapid, now } = deps;
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   const out = { sent: 0, gone: 0, failures: [] };
   if (!vapidReady(vapid)) { out.failures.push('push keys are not set'); return out; }
-  const subs = await sql`select endpoint, p256dh, auth, label from push_subscriptions where person = ${person} order by created_at`;
+  const all = await sql`select endpoint, p256dh, auth, label from push_subscriptions where person = ${person} order by created_at`;
+  const subs = only ? all.filter((s) => s.endpoint === only) : all;
   for (const sub of subs) {
     const name = sub.label || 'device';
     try {

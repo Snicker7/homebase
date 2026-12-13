@@ -28,6 +28,7 @@ function fakeSql(rows) {
 
 const vapid = async () => ({ subject: 'https://homebase.samnichols.dev', ...(await generateVapidKeys()) });
 const reply = (status, text) => ({ status, ok: status >= 200 && status < 300, text: async () => text || '' });
+const await_vapid = await vapid();
 const MSG = { title: 'Today', body: 'Dinner', url: '#/calendar' };
 
 /* ── sendPush ──────────────────────────────────────────────────────────── */
@@ -41,6 +42,15 @@ test('sendPush delivers to every browser the person has on and stamps each', asy
   assert.strictEqual(hits[0].init.headers['Content-Encoding'], 'aes128gcm');
   assert.deepStrictEqual(sql.calls[0].values, ['ann@x.com']);
   assert.strictEqual(sql.calls.filter((c) => /^update push_subscriptions set last_ok_at/.test(c.text)).length, 2);
+});
+
+test('sendPush reaches only the named browser when one is named', async () => {
+  const sql = fakeSql([await subscription('https://web.push.apple.com/a'), await subscription('https://fcm.googleapis.com/fcm/send/b', 'Android')]);
+  const hits = [];
+  const send = (only) => sendPush({ sql, vapid: await_vapid, fetchImpl: async (url) => { hits.push(url); return reply(201); } }, 'ann@x.com', MSG, only);
+  assert.strictEqual((await send('https://fcm.googleapis.com/fcm/send/b')).sent, 1);
+  assert.deepStrictEqual(hits, ['https://fcm.googleapis.com/fcm/send/b']);
+  assert.strictEqual((await send('https://fcm.googleapis.com/fcm/send/unknown')).sent, 0, 'a browser the server has no row for gets nothing');
 });
 
 test('sendPush forgets a browser the push service says is gone, and still reaches the other', async () => {

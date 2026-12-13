@@ -89,3 +89,23 @@ test('buildPushRequest carries the headers a push service requires', async () =>
   const plain = await open(ph, req.body);
   assert.deepStrictEqual(JSON.parse(new TextDecoder().decode(plain.slice(0, -1))), { title: 'Today', body: 'Dinner', url: '#/calendar' });
 });
+
+// RFC 8291 appendix A, with the RFC's own keys. The round-trip tests above
+// derive keys with the same function on both ends, so only a published
+// example can show the derivation is the one a real browser uses.
+test('deriveContentKeys opens the RFC 8291 example message', async () => {
+  const uaPublic = unb64url('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4');
+  const asPublic = unb64url('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
+  const s = globalThis.crypto.subtle;
+  const priv = await s.importKey('jwk', { kty: 'EC', crv: 'P-256', d: 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94', x: b64url(uaPublic.slice(1, 33)), y: b64url(uaPublic.slice(33)) },
+    { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const peer = await s.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const secret = new Uint8Array(await s.deriveBits({ name: 'ECDH', public: peer }, priv, 256));
+  const keys = await deriveContentKeys({ secret, auth: unb64url('BTBZMqHH6r4Tts7J_aSIgg'), uaPublic, asPublic, salt: unb64url('DGv6ra1nlYgDCS1FRnbzlw') });
+  assert.strictEqual(b64url(keys.cek), 'oIhVW04MRdy2XN9CiKLxTg');
+  assert.strictEqual(b64url(keys.nonce), '4h_95klXJ5E_qnoN');
+  const body = unb64url('DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  const key = await s.importKey('raw', keys.cek, 'AES-GCM', false, ['decrypt']);
+  const plain = new Uint8Array(await s.decrypt({ name: 'AES-GCM', iv: keys.nonce }, key, body.slice(86)));
+  assert.strictEqual(new TextDecoder().decode(plain.slice(0, -1)), 'When I grow up, I want to be a watermelon');
+});
