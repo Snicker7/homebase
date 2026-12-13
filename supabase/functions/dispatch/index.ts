@@ -4,9 +4,9 @@ import { corsHeaders, json } from '../_shared/cors.js';
 import { runAction } from '../_shared/pg.js';
 import { createService } from '../_shared/service.js';
 import { createResendMailer } from '../_shared/mail.js';
-import { importFeed } from '../_shared/officefeed.js';
 import { tzDate, tzHourStr } from '../_shared/clock.js';
 import { gatherDigest, digestDays, renderDigest } from '../_shared/caldigest.js';
+import { listSeries, listExceptions, listQuietCategoryIds } from '../_shared/caldb.js';
 import { digestPush, pushOrMail } from '../_shared/push.js';
 import { backupIfDue, mailBackup } from '../_shared/backup.js';
 import { reportTrouble } from '../_shared/trouble.js';
@@ -44,21 +44,8 @@ Deno.serve(async (req) => {
       result.ok = false;
     }
   }
-  // The office import is independent of the habits dispatch: a feed that is
-  // down must not cost the hour its reminders.
-  if (env.keepsiteFeedToken) {
-    // A database hiccup during the import must not swallow the failures the
-    // mail loop already recorded in `result`.
-    try {
-      const today = tzDate(new Date());
-      const office = await importFeed(sql, { token: env.keepsiteFeedToken, today });
-      for (const f of office.failures) { result.failures.push(f); result.ok = false; }
-      console.log('office import', JSON.stringify({ imported: office.imported, failures: office.failures.length }));
-    } catch (e) {
-      result.failures.push('office import — ' + ((e as Error)?.message || e));
-      result.ok = false;
-    }
-  }
+  // The Keepsite office feed was retired in December 2026: nothing imports
+  // it any more. Its last rows stay in office_items, unread.
   // This week's and next week's rocks, copied from the usual week the first
   // time each comes into view. Independent of everything above.
   try {
@@ -90,7 +77,8 @@ Deno.serve(async (req) => {
     const [digestSetting] = await sql`select value #>> '{}' as v from settings where key = 'calendarDigestTime'`;
     if ((digestSetting?.v || '07:00') === hour) {
       const today = tzDate(new Date());
-      const items = await gatherDigest(sql, today);
+      // No office items: the feed is retired and what it left is stale.
+      const items = await gatherDigest(sql, today, { listSeries, listExceptions, listQuietCategoryIds, listOfficeItems: async () => [] });
       const cats = Object.fromEntries(
         (await sql`select id, color from event_categories`).map((c) => [c.id, { color: c.color }]),
       );
