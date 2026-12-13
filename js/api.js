@@ -77,5 +77,13 @@ export async function requestLogin(email) {
   if (error && !/signups are closed|Database error/i.test(error.message)) throw new Error(error.message);
 }
 
+// The code from the same email, for where the link cannot work: an app on the
+// Home Screen keeps its own storage, and the link opens in the browser.
+export async function verifyLoginCode(email, code) {
+  if (!supabase) throw new Error('Backend not configured');
+  const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (error) throw new Error('That code didn\'t work. Check it, or send a new one.');
+}
+
 export const signOut = () => (supabase ? supabase.auth.signOut() : Promise.resolve());
 export const onAuthChange = (cb) => supabase && supabase.auth.onAuthStateChange((_evt, session) => cb(session));
