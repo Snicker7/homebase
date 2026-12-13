@@ -38,6 +38,9 @@ Deno.serve(async (req) => {
     if (error || !data?.user?.email) return json({ ok: false, error: 'not authorized — please log in again' }, 401, cors);
     user = data.user.email.toLowerCase();
     userId = data.user.id;
+    // A valid session is not membership: an account outlives its row in people.
+    const [member] = await sql`select 1 from people where email = ${user}`;
+    if (!member) return json({ ok: false, error: 'not authorized — this account is not part of this household' }, 401, cors);
   }
 
   // Checked after auth so an unconfigured deployment cannot be probed anonymously.

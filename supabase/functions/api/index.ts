@@ -67,6 +67,9 @@ Deno.serve(async (req) => {
   // `user` onto it would throw outside the try.
   if (!p || typeof p !== 'object' || Array.isArray(p)) p = {};
   p.user = data.user.email.toLowerCase();
+  // A valid session is not membership: an account outlives its row in people.
+  const [member] = await sql`select 1 from people where email = ${String(p.user)}`;
+  if (!member) return json({ ok: false, error: 'not authorized — this account is not part of this household' }, 401, cors);
 
   // Bank actions carry no reward rule, so they skip the snapshot and the lock.
   if (BANK_ACTIONS.includes(String(p.action))) {
