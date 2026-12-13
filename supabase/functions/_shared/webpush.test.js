@@ -84,6 +84,7 @@ test('buildPushRequest carries the headers a push service requires', async () =>
   assert.strictEqual(req.url, ENDPOINT);
   assert.strictEqual(req.headers['Content-Encoding'], 'aes128gcm');
   assert.strictEqual(req.headers.TTL, '86400');
+  assert.strictEqual(req.headers.Urgency, 'high');
   assert.match(req.headers.Authorization, /^vapid t=/);
   const plain = await open(ph, req.body);
   assert.deepStrictEqual(JSON.parse(new TextDecoder().decode(plain.slice(0, -1))), { title: 'Today', body: 'Dinner', url: '#/calendar' });
