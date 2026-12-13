@@ -650,6 +650,22 @@ button.seg-on, .seg a.seg-on { background: var(--ink); color: var(--paper); bord
 .summary.over .summary-amt { color: var(--brick); }
 .summary-parts { margin-top: 8px; font-size: 0.9rem; }
 .summary-part { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+/* Recurring charges: the total reads as one more summary line, and the
+   merchants behind it indent under it once opened. */
+.summary-more { font-size: 0.9rem; }
+.summary-more > summary { cursor: pointer; list-style: none; }
+.summary-more > summary::-webkit-details-marker { display: none; }
+.summary-more > summary > span:first-child::after { content: "›"; display: inline-block; margin-left: 5px; color: var(--ink-3); transition: transform 0.15s ease; }
+.summary-more[open] > summary > span:first-child::after { transform: rotate(90deg); }
+.summary-more > div.summary-part { padding-left: 14px; color: var(--ink-3); }
+.month-row { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); }
+.month-row:last-child { border-bottom: none; }
+.month-name { font-weight: 600; }
+.month-cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 4px; }
+.month-cell { display: flex; flex-direction: column; min-width: 0; }
+.month-cell .muted { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; }
+.month-cell.ahead .num { color: var(--bill); }
+.month-cell.over .num { color: var(--brick); }
 .hist { padding: 12px 0; border-bottom: 1px solid var(--rule-soft); }
 .hist:last-child { border-bottom: none; }
 .chart { display: block; margin-top: 6px; color: var(--coin); }
